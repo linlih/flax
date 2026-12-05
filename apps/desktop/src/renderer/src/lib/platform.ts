@@ -2,7 +2,10 @@
 // 显示时用 kbd() 换成当前平台的样子；判断按键时用 mod() 代替 e.metaKey。
 const platform = typeof window !== 'undefined' ? window.api?.platform : undefined
 
-export const isMac = platform === undefined || platform === 'darwin'
+/** 网页版（apps/web）：在浏览器里跑，没有资料文件夹、自动更新这些；快捷键按用户的系统 */
+export const isWeb = platform === 'web'
+const webMac = isWeb && typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
+export const isMac = platform === undefined || platform === 'darwin' || webMac
 export const isWindows = platform === 'win32'
 
 /** 系统里的叫法：访达 / 资源管理器，废纸篓 / 回收站 */
@@ -10,6 +13,11 @@ export const FILES_APP = isMac ? '访达' : '资源管理器'
 export const TRASH = isMac ? '废纸篓' : '回收站'
 // macOS 不用钥匙串（每次更新都要输密码），用存在本机的密钥加密，见 main/localCrypt.ts
 export const KEYCHAIN = isMac ? '本机密钥' : '系统的加密存储'
+
+/** 阅读器读文件的地址：桌面走 flax:// 协议（main/protocol.ts），网页版走 Service Worker（apps/web/public/sw.js） */
+export const FILE_BASE = isWeb ? '/files/' : 'flax://file/'
+/** PDF.js 的字体、CMap、wasm 解码器 */
+export const PDFJS_ASSETS = isWeb ? '/pdfjs' : 'flax://pdfjs'
 
 /** 专注模式：macOS 跟系统全屏一样用 ⌃⌘F，其他平台用 Ctrl+Shift+F */
 export const FOCUS_KEY = isMac ? '⌃⌘F' : '⇧⌘F'

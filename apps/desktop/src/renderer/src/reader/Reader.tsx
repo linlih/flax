@@ -25,7 +25,7 @@ import { TranslateCard } from './TranslateCard'
 import { FigureViewer } from './FigureViewer'
 import { ReaderToolbar, type Tool } from './ReaderToolbar'
 import { useAiStatus } from '../lib/ai'
-import { composing, FILES_APP, FOCUS_KEY, isMac, kbd, mod, TRASH } from '../lib/platform'
+import { composing, FILE_BASE, FILES_APP, FOCUS_KEY, isMac, isWeb, kbd, mod, TRASH } from '../lib/platform'
 import { nearEnd } from '../lib/status'
 import type { HtmlView } from './html/htmlView'
 import { FAIL_TEXT, openHtml } from './html/open'
@@ -138,7 +138,12 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
   const [page, setPage] = useState(1)
   /** arXiv 上的论文可以换成网页版读：排版跟着窗口走，批注照样存在 PDF 上 */
   const arxivId = paper.identifiers.arxiv
-  const [mode, setMode] = useState<'pdf' | 'html'>(() => (arxivId && pref.get('mode') === 'html' ? 'html' : 'pdf'))
+  const [mode, setMode] = useState<'pdf' | 'html'>(() => {
+    if (!arxivId) return 'pdf'
+    const saved = pref.get('mode')
+    if (saved === 'html' || saved === 'pdf') return saved
+    return isWeb && window.innerWidth < 768 ? 'html' : 'pdf'
+  })
   const modeRef = useRef(mode)
   modeRef.current = mode
   const html = useRef<HtmlView | null>(null)
@@ -447,9 +452,9 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       fetchHtml: async (version) => {
         const r = await api.library.webCopy(paper.id, arxivId, version)
         if (!r.ok) return { fail: r.reason, ...(r.message ? { message: r.message } : {}) }
-        const res = await fetch(`flax://file/${r.hash}`)
+        const res = await fetch(`${FILE_BASE}${r.hash}`)
         if (!res.ok) return { fail: 'offline' }
-        return { raw: await res.text(), base: 'flax://file/' }
+        return { raw: await res.text(), base: FILE_BASE }
       },
       onPage: (p) => {
         setPage(p)
@@ -1172,7 +1177,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
               </>
             )}
             <button type="button" role="menuitem" disabled={!currentNote} onClick={() => { setNoteMenu(false); newPaperNote() }}>新笔记</button>
-            {currentNote && <button type="button" role="menuitem" onClick={() => { setNoteMenu(false); void api.notes.showInFinder(currentNote.id) }}>在{FILES_APP}中显示</button>}
+            {currentNote && !isWeb && <button type="button" role="menuitem" onClick={() => { setNoteMenu(false); void api.notes.showInFinder(currentNote.id) }}>在{FILES_APP}中显示</button>}
             {currentNote && <button type="button" role="menuitem" className="danger" onClick={() => { setNoteMenu(false); void api.notes.remove(currentNote.id).then(() => { setNoteId(null); setDrafting(false); setSlot((n) => n + 1) }) }}>移到{TRASH}</button>}
           </div>
         )}
@@ -1373,7 +1378,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                   <p className="hint">批注和笔记都还在。选回同一个文件，批注会照原样显示。</p>
                   <button type="button" className="btn btn-p" onClick={() => void relink()}>重新选择 PDF…</button>
                 </>
-              ) : (
+              ) : isWeb ? null : (
                 <button type="button" className="btn" onClick={() => void api.library.openFile(paper.id)}><Icon name="open" size={16} />用其他程序打开</button>
               )}
             </div>

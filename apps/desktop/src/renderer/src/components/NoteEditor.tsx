@@ -22,7 +22,7 @@ import { closeCodeFence, cursorDownSkippingGaps, cursorUpSkippingGaps, joinParag
 import { nextCell, prevCell, tableEnter } from './noteTable'
 import { noteBlocks } from './noteBlocks'
 import { smartPaste } from './notePaste'
-import { composing, FILES_APP, TRASH } from '../lib/platform'
+import { composing, FILES_APP, isWeb, TRASH } from '../lib/platform'
 
 /** 外面可以往正在编辑的笔记里插内容（摘到笔记用） */
 export interface EditorHandle {
@@ -319,7 +319,7 @@ export function NoteEditor({ noteId: initialId, draft, onCreated, notes, compact
         <div className="note-tools">
           {tools ?? (noteId && <>
           {onNew && <button type="button" className="icon-btn" aria-label="新笔记" title="新笔记" onClick={onNew}><Icon name="plus" size={16} /></button>}
-          <button type="button" className="icon-btn" aria-label={`在${FILES_APP}中显示文件`} title={`在${FILES_APP}中显示（笔记就是普通的 .md 文件）`} onClick={() => void api.notes.showInFinder(noteId)}><Icon name="open" size={16} /></button>
+          {!isWeb && <button type="button" className="icon-btn" aria-label={`在${FILES_APP}中显示文件`} title={`在${FILES_APP}中显示（笔记就是普通的 .md 文件）`} onClick={() => void api.notes.showInFinder(noteId)}><Icon name="open" size={16} /></button>}
           <button type="button" className="icon-btn" aria-label="删除笔记" title={`移到${TRASH}`} onClick={() => { void api.notes.remove(noteId).then(() => onDeleted?.()) }}><Icon name="trash" size={16} /></button>
           </>)}
         </div>

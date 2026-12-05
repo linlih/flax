@@ -2,12 +2,13 @@
 import * as pdfjsLib from 'pdfjs-dist'
 import { getDocument, GlobalWorkerOptions, PDFWorker, type PDFDocumentProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { FILE_BASE, PDFJS_ASSETS } from '../lib/platform'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 // pdf_viewer.mjs 在加载时读 globalThis.pdfjsLib，所以 Reader 要先导入这个文件
 ;(globalThis as unknown as { pdfjsLib: typeof pdfjsLib }).pdfjsLib = pdfjsLib
 
-const ASSETS = 'flax://pdfjs'
+const ASSETS = PDFJS_ASSETS
 
 // 启动 worker 要一两秒（解析 1 MB 多的脚本）。应用打开后空闲时先启动好，所有文档共用一个
 let worker: PDFWorker | null = null
@@ -17,7 +18,7 @@ export function warmUp(): PDFWorker {
 }
 
 export function fileUrl(hash: string): string {
-  return `flax://file/${hash}`
+  return `${FILE_BASE}${hash}`
 }
 
 export function loadDocument(hash: string): { promise: Promise<PDFDocumentProxy>; destroy: () => void } {

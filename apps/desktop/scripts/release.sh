@@ -31,7 +31,7 @@ const fs = require('fs')
 const v = process.argv[2]
 // 浏览器插件用同一个版本号，打出来的包名和发布对得上
 const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'))
-for (const w of ['apps/desktop', 'apps/extension']) {
+for (const w of ['apps/desktop', 'apps/extension', 'apps/web', 'apps/server']) {
   const p = `${w}/package.json`
   const s = fs.readFileSync(p, 'utf8')
   fs.writeFileSync(p, s.replace(/("version":\s*")[^"]+(")/, `$1${v}$2`))

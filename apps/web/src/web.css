@@ -1,0 +1,111 @@
+/* 网页版：没有红绿灯和系统的窗口按钮，顶栏不用让开 */
+.os-web .app-sidebar { padding-top: 16px; }
+.os-web .reader-bar { padding-left: 12px; }
+
+.web-problem {
+  max-width: 520px;
+  margin: 18vh auto 0;
+  padding: 0 24px;
+  font: 15px/1.6 Inter, "Noto Sans SC", system-ui, sans-serif;
+  color: var(--text);
+}
+
+.web-login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, "Noto Sans SC", -apple-system, "PingFang SC", sans-serif;
+}
+
+.web-login-tray {
+  width: 100%;
+  max-width: 380px;
+  padding: 12px;
+  background: var(--tray);
+  border-radius: var(--r-tray);
+}
+
+.web-login-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px 12px;
+}
+
+.web-login-icon {
+  border-radius: var(--r-badge);
+}
+
+.web-login-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.web-login-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.web-login-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+}
+
+.web-login-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-body);
+}
+
+.web-login-input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+
+.web-login-input:focus {
+  border-color: var(--focus);
+}
+
+.web-login-err {
+  margin: 0;
+  font-size: 13px;
+  color: var(--error-text);
+}
+
+.web-login-btn {
+  height: 36px;
+  border: none;
+  border-radius: var(--r-control);
+  background: linear-gradient(180deg, var(--accent-top), var(--accent));
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.web-login-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

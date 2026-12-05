@@ -10,7 +10,8 @@ packages/
   ui/            # @flax/ui：共享设计 Token（tokens.css、highlights.css、icons.ts）
 apps/
   desktop/       # @flax/desktop：Electron + React 桌面端（主进程 node:sqlite、macOS Swift 翻译、本地插件服务）
-  web/           # @flax/web：Web 版（复用 desktop 渲染层 UI，Worker + sqlite-wasm + OPFS 模拟 window.api）
+  web/           # @flax/web：Web 版（复用 desktop 渲染层 UI，通过 HTTP RPC/SSE 与服务端通信）
+  server/        # @flax/server：Node 服务端（node:sqlite + 本地盘 / 火山引擎 TOS 文件存储 + 口令鉴权 + 静态托管）
   mobile/        # @flax/mobile：Expo / React Native 移动端（iOS / Android，WebView 跑 reader-web + 原生模块）
   extension/     # @flax/extension：WXT 浏览器插件（Chrome / Edge / Firefox），通过本地 HTTP 连接桌面端
 docs/            # 设计与规划文档（目录见 docs/README.md）；产品定位与视觉规范见 PRODUCT.md、DESIGN.md
@@ -23,14 +24,14 @@ docs/            # 设计与规划文档（目录见 docs/README.md）；产品�
 ```bash
 npm run dev                         # 启动桌面端开发模式（先编译 macOS Swift 原生翻译辅助程序）
 npm test                            # 运行 Vitest 单元测试（packages/*/src/**/*.test.ts、apps/*/src/**/*.test.ts）
-npm run typecheck                   # 检查 core、core tests、desktop、mobile、extension 类型
-npm run typecheck -w @flax/web      # 单独检查 web 类型（未包含在根脚本 typecheck 中）
-npm run build -w @flax/web          # 构建 Web 版
+npm run typecheck                   # 检查 core、core tests、desktop、mobile、extension、web、server 类型
+npm run build -w @flax/web          # 构建 Web 版前端资源
+npm run build -w @flax/server       # 构建服务端产物
 npm run build:reader -w @flax/mobile # 修改 apps/mobile/reader-web 后重新打包移动阅读器静态资源
 npm run build -w @flax/extension    # 构建浏览器插件
 ```
 
-CI（`.github/workflows/ci.yml`）在 `macos-latest`（Node 22）上执行 `npm ci`、`npm run typecheck`、`npm test`。提交代码修改后请至少运行 `npm run typecheck` 和 `npm test`（涉及 `apps/web` 时补跑 `npm run typecheck -w @flax/web`）。
+CI（`.github/workflows/ci.yml`）在 `macos-latest`（Node 22）上执行 `npm ci`、`npm run typecheck`、`npm test`。提交代码修改后请至少运行 `npm run typecheck` 和 `npm test`。
 
 ## 3. 核心架构约束与跨端边界
 
@@ -40,7 +41,7 @@ CI（`.github/workflows/ci.yml`）在 `macos-latest`（Node 22）上执行 `npm 
 
 2. **桌面端进程隔离与 `window.api` 契约**
    - 渲染进程只能通过 `window.api`（[apps/desktop/src/preload/index.ts](apps/desktop/src/preload/index.ts) 暴露，类型定义在 [apps/desktop/src/shared/api.ts](apps/desktop/src/shared/api.ts)）与主进程通信，严禁直接暴露 `ipcRenderer`。
-   - **Web 版共用桌面 UI**：`apps/web/src/app.tsx` 直接渲染 `apps/desktop/src/renderer/src/App.tsx`，并通过 Web Worker（[apps/web/src/worker/index.ts](apps/web/src/worker/index.ts)）+ `apps/web/src/api.ts` 实现 `window.api`。改动 `PaperApi` 接口或桌面渲染层依赖的宿主能力时，务必同步检查 `apps/web`（避免直接调用 Electron 专属行为）。
+   - **Web 版共用桌面 UI + 服务端承载数据**：`apps/web/src/app.tsx` 直接渲染 `apps/desktop/src/renderer/src/App.tsx`，通过 [apps/web/src/api.ts](apps/web/src/api.ts) 将 `window.api` 转发到 `@flax/server`（[apps/server/src/app.ts](apps/server/src/app.ts)），文件读取支持本地盘与 TOS（S3 兼容）Range 流式加载。改动 `PaperApi` 接口或桌面渲染层依赖的宿主能力时，务必同步检查 `apps/web` 与 `apps/server`。
 
 3. **移动端与 Polyfills**
    - `apps/mobile/app/_layout.tsx` 必须在最顶部最先导入 `../src/platform/polyfills`（为 `@flax/core` 补齐全局 `crypto`、`TextDecoder` 等）。

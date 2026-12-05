@@ -1,0 +1,18 @@
+# Flax 服务端 Caddy 反向代理模板（自动申请 HTTPS 证书）
+# 把 paper.example.com 换成你的域名后放到 /etc/caddy/Caddyfile（或导入配置）
+paper.example.com {
+    encode zstd gzip
+
+    # 上传 PDF 最大允许 210 MB
+    request_body {
+        max_size 210MB
+    }
+
+    # SSE 实时事件不缓冲，立即推送
+    @sse path /api/events
+    reverse_proxy @sse 127.0.0.1:3210 {
+        flush_interval -1
+    }
+
+    reverse_proxy 127.0.0.1:3210
+}

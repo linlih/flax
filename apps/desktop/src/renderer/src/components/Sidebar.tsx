@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type DragEvent, type KeyboardEven
 import type { Folder } from '@flax/core'
 import { Icon, type IconName } from './Icon'
 import type { View } from '../lib/library'
-import { composing, isMac, kbd, TRASH } from '../lib/platform'
+import { composing, isMac, isWeb, kbd, TRASH } from '../lib/platform'
 import { api } from '../lib/library'
 
 // 在读、待读放在最上面：打开应用先看到正在读和接下来要读的
@@ -93,7 +93,7 @@ export function Sidebar(p: Props) {
   return (
     <nav className="app-sidebar drag" aria-label="侧边栏" style={{ '--side-w': `${width}px` } as CSSProperties}>
       <div className="panel-resize right no-drag" role="separator" aria-orientation="vertical" aria-label="拖动调整侧边栏宽度" onPointerDown={startResize} />
-      {!isMac && (
+      {!isMac && !isWeb && (
         <button
           type="button"
           className="icon-btn tool app-menu no-drag"

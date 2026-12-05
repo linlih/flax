@@ -5,7 +5,7 @@ import { AI_VENDORS, vendorOf } from '../../../shared/aiVendors'
 import type { AiService, AiStatus, Appearance, UpdateState } from '../../../shared/api'
 import { host, serviceName, useAiStatus } from '../lib/ai'
 import { api } from '../lib/library'
-import { FILES_APP, kbd, KEYCHAIN } from '../lib/platform'
+import { FILES_APP, isWeb, kbd, KEYCHAIN } from '../lib/platform'
 import { Icon, Spinner } from './Icon'
 import { ConnectorSettings } from './ConnectorSettings'
 import { SyncSettings } from './SyncSettings'
@@ -68,15 +68,15 @@ export function SettingsView({ onShortcuts }: { onShortcuts: () => void }) {
         )}
       </div>
       <p className="hint settings-note">
-        Key 只保存在这台电脑上，用{KEYCHAIN}加密。
+        {isWeb ? 'Key 只保存在服务端，并用服务端密钥加密。' : `Key 只保存在这台电脑上，用${KEYCHAIN}加密。`}
         {!status.canEncrypt && <span className="ai-error"> {KEYCHAIN}不可用，暂时不能保存 Key。</span>}
       </p>
     </section>
     <TranslateSettings status={status} />
-    <AppearanceSection />
+    {!isWeb && <AppearanceSection />}
     <SyncSettings />
-    <ConnectorSettings />
-    <DataSection />
+    {!isWeb && <ConnectorSettings />}
+    {!isWeb && <DataSection />}
     <AboutSection onShortcuts={onShortcuts} />
     </div>
   )
@@ -183,7 +183,7 @@ function AboutSection({ onShortcuts }: { onShortcuts: () => void }) {
       <div className="card">
         <div className="settings-row">
           <span className="rt"><b>Flax {version}</b><small>{updateText(update) ?? '开源软件，AGPL-3.0 许可'}</small></span>
-          {update.kind === 'available' ? (
+          {isWeb ? null : update.kind === 'available' ? (
             <button type="button" className="btn btn-s btn-p" onClick={() => void api.update.install()}>立即更新</button>
           ) : (
             <button type="button" className="btn btn-s" disabled={update.kind === 'checking' || update.kind === 'downloading'} onClick={() => void api.update.check()}>检查更新</button>

@@ -10,7 +10,7 @@ import { addedLabel, authorLine, MATCH_HINT, STATUS_LABEL } from '../lib/format'
 import { isNew, isStale, progress, sortReading, STATUS_ICON, STATUSES } from '../lib/status'
 import { api } from '../lib/library'
 import { filterPapers } from '../lib/filterPapers'
-import { FILES_APP, mod, TRASH } from '../lib/platform'
+import { FILES_APP, isWeb, mod, TRASH } from '../lib/platform'
 
 interface Props {
   label: string
@@ -535,7 +535,7 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
       {menu && (
         <div className="menu row-menu" role="menu" aria-label={menu.p.title} style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
           {menu.p.files.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenu(null); read(menu.p.id) }}>{progress(menu.p) ? '继续读' : '开始读'}</button>}
-          {menu.p.files.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenu(null); void api.library.showInFinder(menu.p.id) }}>在{FILES_APP}中显示 PDF</button>}
+          {menu.p.files.length > 0 && !isWeb && <button type="button" role="menuitem" onClick={() => { setMenu(null); void api.library.showInFinder(menu.p.id) }}>在{FILES_APP}中显示 PDF</button>}
           {menu.p.files.length > 0 && <div className="menu-sep" role="separator" />}
           <p className="menu-sub-h">阅读状态</p>
           {STATUSES.map((st) => (

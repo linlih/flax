@@ -1,0 +1,29 @@
+services:
+  flax:
+    build:
+      context: ../..
+      dockerfile: apps/server/Dockerfile
+    ports:
+      - "3210:3210"
+    environment:
+      FLAX_HOST: "0.0.0.0"
+      FLAX_PORT: "3210"
+      FLAX_DATA_DIR: "/data"
+      # 访问口令（必填，监听 0.0.0.0 时不设会拒绝启动）
+      FLAX_PASSWORD: "change-me"
+      # 文件存储：local（默认，存在 /data/files）或 tos（火山引擎对象存储 / S3 兼容）
+      FLAX_STORAGE: "local"
+      # FLAX_STORAGE=tos 时填写：
+      # FLAX_TOS_ENDPOINT: "https://tos-cn-beijing.volces.com"
+      # FLAX_TOS_BUCKET: "your-bucket"
+      # FLAX_TOS_REGION: "cn-beijing"
+      # FLAX_TOS_ACCESS_KEY: "..."
+      # FLAX_TOS_SECRET_KEY: "..."
+      # FLAX_TOS_PREFIX: "blobs"
+      # FLAX_TOS_PRESIGN: "false"
+    volumes:
+      - flax_data:/data
+    restart: unless-stopped
+
+volumes:
+  flax_data:

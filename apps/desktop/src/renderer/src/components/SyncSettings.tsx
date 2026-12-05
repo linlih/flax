@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { plainHttp, PLAIN_HTTP_HINT } from '@flax/core'
 import type { SyncConnect, SyncStatus } from '../../../shared/api'
 import { api } from '../lib/library'
-import { KEYCHAIN } from '../lib/platform'
+import { isWeb, KEYCHAIN } from '../lib/platform'
 import { Spinner } from './Icon'
 
 const JIANGUOYUN = 'https://dav.jianguoyun.com/dav/'
@@ -205,7 +205,7 @@ function SyncForm({ canEncrypt, onDone }: { canEncrypt: boolean; onDone: () => v
       <div className="field">
         <span className="field-l">同步到</span>
         <div className="seg" role="group" aria-label="同步到">
-          {KINDS.map(([k, label]) => (
+          {KINDS.filter(([k]) => !isWeb || k !== 'folder').map(([k, label]) => (
             <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setKind(k); setError('') }}>{label}</button>
           ))}
         </div>
@@ -239,7 +239,7 @@ function SyncForm({ canEncrypt, onDone }: { canEncrypt: boolean; onDone: () => v
             </label>
           </div>
           {kind === 'jianguoyun' && <span className="hint svc-tip">应用密码不是登录密码：在坚果云网页版的“账户信息 › 安全选项 › 第三方应用管理”里添加一个应用，就会生成。</span>}
-          <span className="hint svc-tip">密码只保存在这台电脑上，用{KEYCHAIN}加密。{!canEncrypt && <span className="ai-error"> {KEYCHAIN}不可用，暂时不能开启同步。</span>}</span>
+          <span className="hint svc-tip">{isWeb ? '密码只保存在服务端，并用服务端密钥加密。' : `密码只保存在这台电脑上，用${KEYCHAIN}加密。`}{!canEncrypt && <span className="ai-error"> {KEYCHAIN}不可用，暂时不能开启同步。</span>}</span>
           <label className="field">
             <span className="field-l">{kind === 'jianguoyun' ? '坚果云里的文件夹' : '服务器上的文件夹'}</span>
             <input className="input" type="text" placeholder="Flax" value={folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false} />

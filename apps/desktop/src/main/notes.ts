@@ -25,6 +25,7 @@ export interface NoteStoreDeps {
 export class NoteStore {
   private entries = new Map<string, Entry>()
   private watcher: FSWatcher | null = null
+  private watchTimer: ReturnType<typeof setTimeout> | undefined
   /** 自己刚写过的文件，监听到变化时跳过 */
   private ownWrites = new Map<string, string>()
   private uuid: () => string
@@ -181,7 +182,6 @@ export class NoteStore {
 
   /** 目录被外部改动时回调；自己写的不算 */
   watch(onChange: () => void): void {
-    let timer: ReturnType<typeof setTimeout> | undefined
     try {
       this.watcher = watch(this.dir, (_event, name) => {
         // 自己保存时用的临时文件
@@ -191,8 +191,8 @@ export class NoteStore {
           const same = existsSync(path) && readFileSync(path, 'utf8') === this.ownWrites.get(name)
           if (same) return
         }
-        clearTimeout(timer)
-        timer = setTimeout(() => {
+        clearTimeout(this.watchTimer)
+        this.watchTimer = setTimeout(() => {
           this.scan()
           onChange()
         }, 200)
@@ -203,7 +203,10 @@ export class NoteStore {
   }
 
   close(): void {
+    clearTimeout(this.watchTimer)
+    this.watchTimer = undefined
     this.watcher?.close()
+    this.watcher = null
   }
 
   private write(file: string, text: string): void {

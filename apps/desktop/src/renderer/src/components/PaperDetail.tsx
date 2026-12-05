@@ -8,7 +8,7 @@ import { identifyWithAi } from '../lib/identify'
 import { api } from '../lib/library'
 import { addedLabel, authorLine, MATCH_HINT, sizeLabel, SOURCE_LABEL, STATUS_LABEL } from '../lib/format'
 import { progress, STATUSES } from '../lib/status'
-import { composing, FILES_APP, TRASH } from '../lib/platform'
+import { composing, FILES_APP, isWeb, TRASH } from '../lib/platform'
 import { renameTag, TAG_COLOR_LABEL, tagColorMap } from '../lib/tags'
 
 interface Props {
@@ -125,7 +125,7 @@ export function PaperDetail({ paper: p, folders, allTags, busy, downloading, onC
                     <b>{i === 0 ? '主文件' : ROLE_LABEL[f.role]}</b>
                     <small title={f.originalName}>{[f.originalName, f.pageCount && `${f.pageCount} 页`, sizeLabel(f.size)].filter(Boolean).join(' · ')}</small>
                   </span>
-                  {i === 0 && (
+                  {i === 0 && !isWeb && (
                     <div className="insp-file-actions">
                       <button type="button" className="btn btn-s" onClick={() => void api.library.openFile(p.id)}>用其他程序打开</button>
                       <button type="button" className="btn btn-s" onClick={() => void api.library.showInFinder(p.id)}>在{FILES_APP}中显示</button>
