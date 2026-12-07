@@ -465,3 +465,43 @@ describe('turning sync off', () => {
     expect(b.library.listPapers().map((p) => p.title)).toEqual(['Moved'])
   })
 })
+
+describe('editing saved sync config', () => {
+  it('exposes hasPassword/sameLibrary and allows updating WebDAV config without re-entering secrets', async () => {
+    const srv = await webdavServer('me@example.com', 'app-pass-123')
+    try {
+      const a = device('a')
+      a.library.addPaper(meta('KeepMe'))
+      await a.svc.connect({ kind: 'webdav', url: srv.url, username: 'me@example.com', password: 'app-pass-123', folder: 'Flax' }, 'sync-secret-123')
+      await settled(a.svc)
+
+      // 重启后仍处于 locked 状态：status() 仍完整返回 URL/账号/文件夹与 hasPassword，且 probe/connect 不传密码也能读回已保存凭据
+      const reopened = a.reopen()
+      expect(reopened.get().config).toEqual({
+        kind: 'webdav',
+        url: srv.url,
+        username: 'me@example.com',
+        folder: 'Flax',
+        hasPassword: true
+      })
+
+      const probed = await reopened.probe({ kind: 'webdav', url: srv.url, username: 'me@example.com', folder: 'Flax' })
+      expect(probed).toEqual({ exists: true, encrypted: true, sameLibrary: true })
+
+      await reopened.connect({ kind: 'webdav', url: srv.url, username: 'me@example.com', folder: 'Flax' }, undefined)
+      await settled(reopened)
+      expect(reopened.get().state).toBe('idle')
+
+      // 指向另一个已加密库时 sameLibrary 为 false，且不能跳过同步密码
+      const other = join(root, 'another-encrypted')
+      const c = device('c')
+      await c.svc.connect({ kind: 'folder', path: other }, 'other-sync-pass')
+      await settled(c.svc)
+      const p2 = await reopened.probe({ kind: 'folder', path: other })
+      expect(p2).toEqual({ exists: true, encrypted: true })
+      await expect(reopened.connect({ kind: 'folder', path: other }, undefined)).rejects.toThrow('请输入同步密码')
+    } finally {
+      await srv.close()
+    }
+  })
+})

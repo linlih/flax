@@ -304,7 +304,7 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
       kind: 'webdav',
       url: str(o['url'] ?? '', 'url'),
       username: str(o['username'], 'username'),
-      password: str(o['password'], 'password'),
+      ...(typeof o['password'] === 'string' && o['password'] ? { password: o['password'] } : {}),
       ...(typeof o['folder'] === 'string' ? { folder: o['folder'] } : {})
     }
   }
@@ -514,7 +514,7 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
 
     'sync.status': () => sync.get(),
     'sync.probe': (c) => sync.probe(conn(c)),
-    'sync.connect': (c, pw) => sync.connect(conn(c), pw === null ? null : str(pw, 'password')),
+    'sync.connect': (c, pw) => sync.connect(conn(c), pw === null ? null : pw === undefined ? undefined : str(pw, 'password')),
     'sync.disconnect': () => sync.disconnect(),
     'sync.syncNow': () => sync.syncNow(),
 

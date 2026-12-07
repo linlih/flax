@@ -39,6 +39,8 @@ export interface EngineOptions {
   snapshotEvery?: number
   /** 一段日志最多放多少条记录 */
   segmentSize?: number
+  /** 本机拉取并应用了远端记录时立即回调（即使后续设备拉取报错，已落盘的部分也能刷新界面） */
+  onApplied?: () => void
   now?: () => number
 }
 
@@ -225,13 +227,18 @@ export class SyncEngine {
     let received = 0
     const cursors = this.cursors()
     const save = () => state.set(K.cursors, JSON.stringify(cursors))
+    const applyRecs = (recs: SyncRecord[]) => {
+      const n = this.apply(recs)
+      received += n
+      return n
+    }
 
     const loadSnapshot = async (dev: string): Promise<boolean> => {
       const seq = snaps.get(dev)
       if (!seq || seq <= (cursors[dev] ?? 0)) return false
       const snap = await this.read<Snapshot>(`snap/${dev}-${pad(seq)}.flx`)
       if (!snap) return false
-      received += this.apply(snap.records)
+      applyRecs(snap.records)
       // 快照里已经包含了它当时读过的其他设备的修改
       for (const [d, s] of Object.entries(snap.cursors)) if (d !== me && s > (cursors[d] ?? 0)) cursors[d] = s
       cursors[dev] = Math.max(cursors[dev] ?? 0, snap.seq)
@@ -239,29 +246,35 @@ export class SyncEngine {
       return true
     }
 
-    for (const dev of devices) {
-      const seqs = ((await backend.list(`log/${dev}/`)) ?? [])
-        .map((n) => /^(\d+)\.flx$/.exec(n)?.[1])
-        .filter((x): x is string => !!x)
-        .map(Number)
-        .sort((a, b) => a - b)
-      const cur = () => cursors[dev] ?? 0
-      // 中间缺了几段（被那台设备清理掉了）：先读它的快照
-      if (!seqs.includes(cur() + 1) && (snaps.get(dev) ?? 0) > cur()) await loadSnapshot(dev)
-      for (const seq of seqs) {
-        if (seq <= cur()) continue
-        const lines = await this.readSegment(`log/${dev}/${pad(seq)}.flx`)
-        if (!lines) {
-          // 刚列出来就被清理掉了
-          if (await loadSnapshot(dev)) continue
-          break
+    try {
+      for (const dev of devices) {
+        const seqs = ((await backend.list(`log/${dev}/`)) ?? [])
+          .map((n) => /^(\d+)\.flx$/.exec(n)?.[1])
+          .filter((x): x is string => !!x)
+          .map(Number)
+          .sort((a, b) => a - b)
+        const cur = () => cursors[dev] ?? 0
+        const snapSeq = snaps.get(dev) ?? 0
+        // 有快照覆盖多段或存在缺失序号时优先读快照（一次请求拉全量，避免残留旧日志导致跳过中间段，也减少 WebDAV 请求次数）
+        if (snapSeq > cur() && (snapSeq - cur() > 1 || !seqs.includes(snapSeq))) await loadSnapshot(dev)
+        for (const seq of seqs) {
+          if (seq <= cur()) continue
+          if (seq > cur() + 1 && (await loadSnapshot(dev)) && seq <= cur()) continue
+          const lines = await this.readSegment(`log/${dev}/${pad(seq)}.flx`)
+          if (!lines) {
+            // 刚列出来就被清理掉了
+            if (await loadSnapshot(dev)) continue
+            break
+          }
+          applyRecs(lines)
+          cursors[dev] = seq
+          save()
         }
-        received += this.apply(lines)
-        cursors[dev] = seq
-        save()
       }
+      return received
+    } finally {
+      if (received > 0) this.o.onApplied?.()
     }
-    return received
   }
 
   private async readSegment(path: string): Promise<SyncRecord[] | null> {
@@ -310,7 +323,6 @@ export class SyncEngine {
     if (seq - last < (this.o.snapshotEvery ?? 50)) return
     const snap: Snapshot = { v: 1, dev: deviceId, seq, cursors: this.cursors(), records: stores.flatMap((s) => s.snapshot()) }
     await this.write(`snap/${deviceId}-${pad(seq)}.flx`, snap)
-    state.set(K.snapSeq, String(seq))
     for (const name of (await backend.list('snap/')) ?? []) {
       const m = /^(.+)-(\d+)\.flx$/.exec(name)
       if (m && m[1] === deviceId && Number(m[2]) < seq) await backend.del(`snap/${name}`)
@@ -319,6 +331,7 @@ export class SyncEngine {
       const n = Number(/^(\d+)\.flx$/.exec(name)?.[1] ?? NaN)
       if (n <= seq) await backend.del(`log/${deviceId}/${name}`)
     }
+    state.set(K.snapSeq, String(seq))
   }
 
   // —— PDF ——

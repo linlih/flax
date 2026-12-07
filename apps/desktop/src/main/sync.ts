@@ -10,6 +10,8 @@ import {
   createLibrary,
   createNoteSyncStore,
   fromBase64,
+  fromUtf8,
+  open,
   readLibraryInfo,
   SyncEngine,
   SyncError,
@@ -86,6 +88,7 @@ export class SyncService {
   /** 传不上去或下不下来的 PDF：哈希 → 失败了几次、什么时候再试。免得一个大文件每分钟重传一遍 */
   private fileRetry = new Map<string, { fails: number; at: number }>()
   private uploading = false
+  private appliedInRun = false
 
   constructor(private d: SyncDeps) {
     this.dir = join(d.dataDir, 'sync')
@@ -128,24 +131,27 @@ export class SyncService {
     this.locked = true
   }
 
-  /** 第一次要同步或下载时才从钥匙串读同步密码，建好同步引擎 */
-  private unlock(): void {
-    if (!this.locked || !this.saved) return
-    this.locked = false
-    let secret: Secret = {}
+  /** 读出已保存的密码和密钥；解不开时返回空对象 */
+  private readSecret(): Secret {
     try {
       const file = join(this.dir, 'secret.bin')
       let data: Buffer = readFileSync(file)
-      // 旧格式（钥匙串加密）换成新格式写回去，以后不再问钥匙串
       const fresh = this.d.crypt.refresh?.(data)
       if (fresh) {
         writeFileSync(file, fresh, { mode: 0o600 })
         data = fresh
       }
-      secret = JSON.parse(this.d.crypt.decrypt(data)) as Secret
+      return JSON.parse(this.d.crypt.decrypt(data)) as Secret
     } catch {
-      /* 没有或解不开：下面按出错处理 */
+      return {}
     }
+  }
+
+  /** 第一次要同步或下载时才从钥匙串读同步密码，建好同步引擎 */
+  private unlock(): void {
+    if (!this.locked || !this.saved) return
+    this.locked = false
+    const secret = this.readSecret()
     if (this.saved.encrypted && !secret.key) {
       this.set({ state: 'error', error: '这台设备上的同步密码丢了，请停用同步后重新开启。' })
       return
@@ -168,24 +174,37 @@ export class SyncService {
       deviceId: lib.deviceId,
       deviceName: deviceName(),
       platform: process.platform,
-      key
+      key,
+      onApplied: () => {
+        this.appliedInRun = true
+        this.d.onReceived()
+      }
     })
   }
 
   // —— 开启和停用 ——
 
+  private resolvePassword(c: SyncConnect): string {
+    if (c.kind !== 'webdav') return ''
+    if (c.password) return c.password
+    const saved = this.readSecret().password
+    if (!saved) throw new Error('请输入 WebDAV 密码。')
+    return saved
+  }
+
   /** 先看看那里是不是已经有一个同步库（决定界面上是"设置同步密码"还是"输入同步密码"） */
-  async probe(c: SyncConnect): Promise<{ exists: boolean; encrypted: boolean }> {
+  async probe(c: SyncConnect): Promise<{ exists: boolean; encrypted: boolean; sameLibrary?: boolean }> {
     try {
-      const info = await readLibraryInfo(this.backendFor(conn(c), c.kind === 'webdav' ? c.password : ''))
-      return { exists: !!info, encrypted: !!info?.enc }
+      const info = await readLibraryInfo(this.backendFor(conn(c), this.resolvePassword(c)))
+      const sameLibrary = !!info && this.d.library.metaGet('sync.library') === info.id
+      return { exists: !!info, encrypted: !!info?.enc, ...(sameLibrary ? { sameLibrary: true } : {}) }
     } catch (e) {
       throw new Error(message(e))
     }
   }
 
-  /** 开启同步。那里已经有同步库就加入它（要输入当时的同步密码），没有就新建（syncPassword 为 null 时不加密） */
-  async connect(c: SyncConnect, syncPassword: string | null): Promise<void> {
+  /** 开启或修改同步。那里已经有同步库就加入它（syncPassword 为 undefined 时若还是同一个库则沿用已保存密钥），没有就新建（null 表示不加密） */
+  async connect(c: SyncConnect, syncPassword?: string | null): Promise<void> {
     try {
       await this.connectInner(c, syncPassword)
     } catch (e) {
@@ -193,14 +212,24 @@ export class SyncService {
     }
   }
 
-  private async connectInner(c: SyncConnect, syncPassword: string | null): Promise<void> {
+  private async connectInner(c: SyncConnect, syncPassword?: string | null): Promise<void> {
     if (!this.d.crypt.available()) throw new Error('系统钥匙串不可用，没法安全地保存同步密码。')
-    const backend = this.backendFor(conn(c), c.kind === 'webdav' ? c.password : '')
+    const webdavPass = this.resolvePassword(c)
+    const backend = this.backendFor(conn(c), webdavPass)
     let info = await readLibraryInfo(backend)
     let key: Uint8Array | null
-    if (info) key = await unlockLibrary(info, nodeCodec, info.enc ? syncPassword : null)
-    else {
-      const made = await createLibrary(backend, nodeCodec, syncPassword)
+    if (info) {
+      if (info.enc && syncPassword === undefined) {
+        const savedKey = this.d.library.metaGet('sync.library') === info.id ? this.readSecret().key : undefined
+        if (!savedKey) throw new Error('请输入同步密码。')
+        key = fromBase64(savedKey)
+        const check = await open(nodeCodec, key, fromBase64(info.enc.check))
+        if (fromUtf8(check) !== 'flax-sync-check') throw new WrongKeyError()
+      } else {
+        key = await unlockLibrary(info, nodeCodec, info.enc ? (syncPassword ?? null) : null)
+      }
+    } else {
+      const made = await createLibrary(backend, nodeCodec, syncPassword ?? null)
       info = made.info
       key = made.key
     }
@@ -212,7 +241,7 @@ export class SyncService {
     const saved: Saved = { conn: conn(c), encrypted: !!info.enc }
     mkdirSync(this.dir, { recursive: true })
     writeFileSync(join(this.dir, 'settings.json'), JSON.stringify(saved, null, 2) + '\n')
-    const secret: Secret = { ...(c.kind === 'webdav' ? { password: c.password } : {}), ...(key ? { key: toBase64(key) } : {}) }
+    const secret: Secret = { ...(c.kind === 'webdav' ? { password: webdavPass } : {}), ...(key ? { key: toBase64(key) } : {}) }
     writeFileSync(join(this.dir, 'secret.bin'), this.d.crypt.encrypt(JSON.stringify(secret)), { mode: 0o600 })
     this.saved = saved
     this.locked = false
@@ -296,10 +325,11 @@ export class SyncService {
     const engine = this.engine
     if (!engine) return
     this.set({ state: 'syncing' })
+    this.appliedInRun = false
     try {
       const r = await engine.sync()
       if (engine !== this.engine) return
-      if (r.received) this.d.onReceived()
+      if (r.received && !this.appliedInRun) this.d.onReceived()
       this.failures = 0
       const at = new Date().toISOString()
       this.d.library.metaSet('sync.lastSync', at)
@@ -404,7 +434,7 @@ function conn(c: SyncConnect): Saved['conn'] {
 }
 
 function view(s: Saved): SyncStatus['config'] {
-  return s.conn.kind === 'folder' ? { kind: 'folder', path: s.conn.path } : { kind: 'webdav', url: s.conn.url, username: s.conn.username, folder: s.conn.folder ?? 'Flax' }
+  return s.conn.kind === 'folder' ? { kind: 'folder', path: s.conn.path } : { kind: 'webdav', url: s.conn.url, username: s.conn.username, folder: s.conn.folder ?? 'Flax', hasPassword: true }
 }
 
 function message(e: unknown): string {

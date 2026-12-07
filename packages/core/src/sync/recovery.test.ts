@@ -167,3 +167,103 @@ it('trash: a deleted paper can be put back; deleting it for good frees its PDF o
   // 没删的那篇的 PDF 一直在
   expect(b.lib.liveFileHashes()).toEqual(['aa'.repeat(32)])
 })
+
+it('a new device receives all papers from snapshot even when an earlier log segment was left behind', async () => {
+  const base = memoryBackend()
+  const { key } = await createLibrary(base, nodeCodec, null)
+  let leaveSeg1 = true
+  const backend: Backend = {
+    ...base,
+    del: async (path) => {
+      if (leaveSeg1 && path.endsWith('/0000000001.flx')) throw new Error('503 busy')
+      return base.del(path)
+    }
+  }
+  const dbA = new DatabaseSync(join(dir, `snapgap-a-${n++}.sqlite`))
+  const libA = new Library(dbA, { now: tick })
+  const engineA = new SyncEngine({
+    backend,
+    codec: nodeCodec,
+    stores: [libA.syncStore(), libA.conversationSyncStore()],
+    state: { get: (k) => libA.metaGet(k), set: (k, v) => libA.metaSet(k, v) },
+    deviceId: libA.deviceId,
+    deviceName: 'a',
+    platform: 't',
+    key,
+    snapshotEvery: 3,
+    now: () => clock
+  })
+
+  libA.addPaper(meta('p1')); await engineA.sync()
+  libA.addPaper(meta('p2')); await engineA.sync()
+  libA.addPaper(meta('p3'))
+  // 第 3 段触发快照，但删除第 1 段失败，留下 0000000001.flx（2、3 段已被删），snapSeq 未推进
+  await expect(engineA.sync()).rejects.toThrow('503 busy')
+  expect(libA.metaGet('sync.snapSeq')).toBeNull()
+  // 第 4 段在禁用 del 拦截前先模拟只写日志、不再次触发快照的场景，直接检查新设备能否从快照补齐 2、3 段
+  leaveSeg1 = false
+  libA.addPaper(meta('p4'))
+  // 写第 4 段时，因为上次 snapSeq 没推进，这次会重新打快照并把残留的 0000000001.flx 和旧快照一并清理
+  await engineA.sync()
+  expect(libA.metaGet('sync.snapSeq')).toBe('4')
+  expect(await base.list(`log/${libA.deviceId}/`)).toBeNull()
+  expect(await base.list('snap/')).toEqual([`${libA.deviceId}-0000000004.flx`])
+
+  // 再手动放回一个"既有 4 号快照、又残留 1 号日志和新增 5 号日志"的状态，验证新设备不会漏掉 2~4 号
+  const bOnly1 = memoryBackend()
+  await createLibrary(bOnly1, nodeCodec, null)
+  const db1 = new DatabaseSync(join(dir, `snapgap-1-${n++}.sqlite`))
+  const lib1 = new Library(db1, { now: tick })
+  lib1.addPaper(meta('p1'))
+  const e1 = new SyncEngine({ backend: bOnly1, codec: nodeCodec, stores: [lib1.syncStore()], state: { get: (k) => lib1.metaGet(k), set: (k, v) => lib1.metaSet(k, v) }, deviceId: libA.deviceId, deviceName: 'a', platform: 't', key, now: () => clock })
+  await e1.sync()
+  const realSeg1 = await bOnly1.get(`log/${libA.deviceId}/0000000001.flx`)
+  await base.put(`log/${libA.deviceId}/0000000001.flx`, realSeg1!)
+
+  libA.addPaper(meta('p5'))
+  await engineA.sync()
+
+  const b = open(base, key)
+  await b.engine.sync()
+  expect(titles(b.lib)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5'])
+})
+
+it('notifies onApplied for partial pulls even when a later device fails', async () => {
+  const base = memoryBackend()
+  const { key } = await createLibrary(base, nodeCodec, null)
+  const a = open(base, key)
+  const b = open(base, key)
+  a.lib.addPaper(meta('from A')); await a.engine.sync()
+  b.lib.addPaper(meta('from B')); await b.engine.sync()
+
+  let logLists = 0
+  const flaky: Backend = {
+    ...base,
+    list: async (prefix) => {
+      if (prefix.startsWith('log/') && prefix.length > 4) {
+        logLists++
+        if (logLists === 2) throw new Error('rate limited')
+      }
+      return base.list(prefix)
+    }
+  }
+  const dbC = new DatabaseSync(join(dir, `partial-${n++}.sqlite`))
+  const libC = new Library(dbC, { now: tick })
+  let appliedCalls = 0
+  const engineC = new SyncEngine({
+    backend: flaky,
+    codec: nodeCodec,
+    stores: [libC.syncStore(), libC.conversationSyncStore()],
+    state: { get: (k) => libC.metaGet(k), set: (k, v) => libC.metaSet(k, v) },
+    deviceId: libC.deviceId,
+    deviceName: 'c',
+    platform: 't',
+    key,
+    onApplied: () => { appliedCalls++ },
+    now: () => clock
+  })
+
+  await expect(engineC.sync()).rejects.toThrow('rate limited')
+  expect(appliedCalls).toBe(1)
+  expect(libC.listPapers().length).toBe(1)
+})

@@ -179,12 +179,12 @@ export type ConnectorState =
 
 /** 怎么连到同步的地方。坚果云就是 WebDAV，地址是 https://dav.jianguoyun.com/dav/ */
 export type SyncConnect =
-  | { kind: 'webdav'; url: string; username: string; password: string; folder?: string }
+  | { kind: 'webdav'; url: string; username: string; password?: string; folder?: string }
   | { kind: 'folder'; path: string }
 
 export interface SyncStatus {
-  /** 没开启同步时是 null（不含密码） */
-  config: { kind: 'webdav'; url: string; username: string; folder: string } | { kind: 'folder'; path: string } | null
+  /** 没开启同步时是 null（不含密码明文，但会告知是否已保存密码） */
+  config: { kind: 'webdav'; url: string; username: string; folder: string; hasPassword?: boolean } | { kind: 'folder'; path: string } | null
   encrypted: boolean
   state: 'off' | 'idle' | 'syncing' | 'error'
   /** 上次成功同步的时间 */
@@ -198,10 +198,10 @@ export interface SyncStatus {
 
 export interface SyncApi {
   status(): Promise<SyncStatus>
-  /** 那里有没有已经建好的同步库、加没加密 */
-  probe(c: SyncConnect): Promise<{ exists: boolean; encrypted: boolean }>
-  /** 开启同步：已有同步库时 syncPassword 是当时设的同步密码；新建时 null 表示不加密 */
-  connect(c: SyncConnect, syncPassword: string | null): Promise<void>
+  /** 那里有没有已经建好的同步库、加没加密；sameLibrary 表示是否还是当前已连接的同一个库 */
+  probe(c: SyncConnect): Promise<{ exists: boolean; encrypted: boolean; sameLibrary?: boolean }>
+  /** 开启或修改同步：已有同步库时 syncPassword 是当时设的同步密码；undefined 表示沿用已保存密钥；新建时 null 表示不加密 */
+  connect(c: SyncConnect, syncPassword?: string | null): Promise<void>
   /** 选一个本地文件夹当同步的地方 */
   pickFolder(): Promise<string | null>
   /** 这台设备停用同步，云端的数据不动 */

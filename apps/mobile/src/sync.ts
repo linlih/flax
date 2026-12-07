@@ -84,6 +84,8 @@ export class SyncService {
   private moving = false
   /** 这次同步有没有改到笔记文件（冲突副本这种不算"收到"，但界面也要刷新） */
   private notesTouched = false
+  /** 这次同步是否已在 pull() 里触发过界面刷新（避免成功时重复刷新） */
+  private appliedInRun = false
 
   constructor(private d: SyncDeps) {
     const tx = <T>(fn: () => T): T => {
@@ -164,7 +166,11 @@ export class SyncService {
       deviceId: lib.deviceId,
       deviceName: this.d.deviceName,
       platform: 'android',
-      key
+      key,
+      onApplied: () => {
+        this.appliedInRun = true
+        this.d.onReceived()
+      }
     })
   }
 
@@ -270,10 +276,11 @@ export class SyncService {
     if (!engine) return
     this.set({ state: 'syncing' })
     this.notesTouched = false
+    this.appliedInRun = false
     try {
       const r = await engine.sync()
       if (engine !== this.engine) return
-      if (r.received || this.notesTouched) this.d.onReceived()
+      if ((r.received || this.notesTouched) && !this.appliedInRun) this.d.onReceived()
       this.failures = 0
       const at = new Date().toISOString()
       this.d.library.metaSet('sync.lastSync', at)

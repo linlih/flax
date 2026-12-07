@@ -542,11 +542,17 @@ function setup(): void {
     const o = (v ?? {}) as Record<string, unknown>
     if (o['kind'] === 'folder') return { kind: 'folder', path: str(o['path'], 'path') }
     if (o['kind'] !== 'webdav') throw new Error('bad sync kind')
-    return { kind: 'webdav', url: str(o['url'] ?? '', 'url'), username: str(o['username'], 'username'), password: str(o['password'], 'password'), ...(typeof o['folder'] === 'string' ? { folder: o['folder'] } : {}) }
+    return {
+      kind: 'webdav',
+      url: str(o['url'] ?? '', 'url'),
+      username: str(o['username'], 'username'),
+      ...(typeof o['password'] === 'string' && o['password'] ? { password: o['password'] } : {}),
+      ...(typeof o['folder'] === 'string' ? { folder: o['folder'] } : {})
+    }
   }
   handle('sync:status', () => syncSvc.get())
   handle('sync:probe', (c) => syncSvc.probe(conn(c)))
-  handle('sync:connect', (c, pw) => syncSvc.connect(conn(c), pw === null ? null : str(pw, 'password')))
+  handle('sync:connect', (c, pw) => syncSvc.connect(conn(c), pw === null ? null : pw === undefined ? undefined : str(pw, 'password')))
   handle('sync:disconnect', () => syncSvc.disconnect())
   handle('sync:syncNow', () => syncSvc.syncNow())
   handle('sync:pickFolder', async () => {

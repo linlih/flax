@@ -7,6 +7,7 @@ import { router, useLocalSearchParams, useNavigation } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { authorLine, filterPapers, shortVenue, formatCitation, isNew, isStale, MATCH_HINT, progress, STATUS_LABEL, STATUSES, tagColorMap, toBibTeX, toRIS, type CiteStyle, type Paper, type ReadingStatus } from '@flax/core'
 import { app, showNotice, useVersion } from '../../src/services'
+import type { SyncStatus } from '../../src/sync'
 import { fetchingIds, openPaper } from '../../src/openPaper'
 import { hasPdf } from '../../src/platform/files'
 import { pickAndImport, pickBibTeX } from '../../src/importPdf'
@@ -173,7 +174,7 @@ export default function LibraryScreen() {
             <PaperRow p={item} tagColors={tagColors} busy={importing.has(item.id)} downloading={downloading.has(item.id)} onLong={() => setRowMenu(item)} />
           </SwipeRow>
         )}
-        ListEmptyComponent={<EmptyList kind={searching || narrowed ? 'search' : status || 'all'} hasAny={papers.length > 0} syncOn={!!sync.config} onAdd={() => setAdding(true)} />}
+        ListEmptyComponent={<EmptyList kind={searching || narrowed ? 'search' : status || 'all'} hasAny={papers.length > 0} sync={sync} syncing={syncing} onSync={pull} onAdd={() => setAdding(true)} />}
       />
       {!IOS ? (
         <Pressable accessibilityRole="button" accessibilityLabel="添加论文" onPress={() => setAdding(true)} style={[styles.fab, { backgroundColor: t.container }]} android_ripple={{ color: '#00000018' }}>
@@ -511,14 +512,38 @@ function PaperRow({ p, tagColors, busy, downloading, onLong }: { p: Paper; tagCo
   )
 }
 
-function EmptyList({ kind, hasAny, syncOn, onAdd }: { kind: ReadingStatus | 'all' | 'search'; hasAny: boolean; syncOn: boolean; onAdd: () => void }) {
+function EmptyList({ kind, hasAny, sync, syncing, onSync, onAdd }: { kind: ReadingStatus | 'all' | 'search'; hasAny: boolean; sync: SyncStatus; syncing: boolean; onSync: () => void; onAdd: () => void }) {
   if (kind === 'search') return <Empty title="没有找到" sub="换个词或者清除筛选试试：标题、作者、期刊、年份、标签都能搜。" />
-  if (!hasAny)
+  if (!hasAny) {
+    if (!sync.config) {
+      return (
+        <Empty title="文献库是空的" sub={`开启同步后，电脑上的论文、批注和笔记都会过来。也可以导入 PDF${CAN_RECEIVE_SHARE ? '，或者在别的应用里把 PDF 分享给 Flax' : ''}。`}>
+          <Button title="开启同步" kind="tonal" onPress={() => router.push('/settings/sync')} style={{ marginTop: 12 }} />
+        </Empty>
+      )
+    }
+    if (sync.state === 'error') {
+      return (
+        <Empty title="同步出错了" sub={sync.error ?? '请检查网络或同步设置。'}>
+          <Button title="重试同步" kind="tonal" busy={syncing} onPress={onSync} style={{ marginTop: 12 }} />
+          <Button title="同步设置" kind="text" onPress={() => router.push('/settings/sync')} />
+        </Empty>
+      )
+    }
+    if (sync.state === 'syncing') {
+      return (
+        <Empty title="正在从云端同步…" sub='同步完成前文献会陆续出现，也可以先点"添加"导入 PDF。'>
+          <Button title="添加论文" kind="tonal" onPress={onAdd} style={{ marginTop: 12 }} />
+        </Empty>
+      )
+    }
     return (
-      <Empty title="文献库是空的" sub={syncOn ? `正在从云端同步，或者点"添加"导入 PDF。` : `开启同步后，电脑上的论文、批注和笔记都会过来。也可以导入 PDF${CAN_RECEIVE_SHARE ? '，或者在别的应用里把 PDF 分享给 Flax' : ''}。`}>
-        {!syncOn ? <Button title="开启同步" kind="tonal" onPress={() => router.push('/settings/sync')} style={{ marginTop: 12 }} /> : <Button title="添加论文" kind="tonal" onPress={onAdd} style={{ marginTop: 12 }} />}
+      <Empty title="文献库是空的" sub='如果刚开启同步，可以点"立即同步"拉取云端文献，或者点"添加"导入 PDF。'>
+        <Button title="立即同步" kind="tonal" busy={syncing} onPress={onSync} style={{ marginTop: 12 }} />
+        <Button title="添加论文" kind="text" onPress={onAdd} />
       </Empty>
     )
+  }
   if (kind === 'all') return null
   return <Empty title={`没有${STATUS_LABEL[kind]}的论文`} sub="在列表里右滑可以标为待读，长按可以改阅读状态。" />
 }

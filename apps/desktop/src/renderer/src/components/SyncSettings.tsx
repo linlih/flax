@@ -1,14 +1,15 @@
-// 设置 › 同步：选同步的地方（坚果云、别的 WebDAV、本地文件夹），设同步密码，看同步状态。
-// 两步：先填连接信息并检查那里是不是已经有 Flax 的同步库；有就输入当时的同步密码加入，没有就新建并设同步密码。
+// 设置 › 同步：选同步的地方（坚果云、别的 WebDAV、本地文件夹），查看和修改已保存的连接配置，设同步密码，看同步状态。
+// 两步：先填连接信息并检查那里是不是已经有 Flax 的同步库；有就输入当时的同步密码加入（修改原库配置时沿用已保存密钥），没有就新建并设同步密码。
 import { useEffect, useState } from 'react'
 import { plainHttp, PLAIN_HTTP_HINT } from '@flax/core'
 import type { SyncConnect, SyncStatus } from '../../../shared/api'
 import { api } from '../lib/library'
 import { isWeb, KEYCHAIN } from '../lib/platform'
-import { Spinner } from './Icon'
+import { Icon, Spinner } from './Icon'
 
 const JIANGUOYUN = 'https://dav.jianguoyun.com/dav/'
 type Kind = 'jianguoyun' | 'webdav' | 'folder'
+type SyncConfig = NonNullable<SyncStatus['config']>
 const KINDS: [Kind, string][] = [['jianguoyun', '坚果云'], ['webdav', '其他 WebDAV'], ['folder', '本地文件夹']]
 
 const errText = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e))
@@ -22,15 +23,21 @@ function ago(iso: string, now = Date.now()): string {
   return new Date(now).toDateString() === d.toDateString() ? `今天 ${time}` : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${time}`
 }
 
-function where(c: NonNullable<SyncStatus['config']>): string {
-  if (c.kind === 'folder') return c.path
-  const at = c.url.startsWith(JIANGUOYUN) ? `坚果云 · ${c.username}` : `${c.username} @ ${c.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}`
-  return `${at} · ${c.folder}`
+function kindLabel(c: SyncConfig): string {
+  if (c.kind === 'folder') return '本地文件夹'
+  return c.url.startsWith(JIANGUOYUN) ? '坚果云（WebDAV）' : 'WebDAV'
+}
+
+function initialKind(c?: SyncConfig): Kind {
+  if (!c) return 'jianguoyun'
+  if (c.kind === 'folder') return 'folder'
+  return c.url.startsWith(JIANGUOYUN) ? 'jianguoyun' : 'webdav'
 }
 
 export function SyncSettings() {
   const [st, setSt] = useState<SyncStatus | null>(null)
   const [setting, setSetting] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [, setNow] = useState(0)
@@ -74,22 +81,61 @@ export function SyncSettings() {
       </div>
       <div className="card">
         {st.config ? (
-          <>
-            <div className="settings-row">
-              <span className="rt">
-                <b>{where(st.config)}</b>
-                <small role="status">{error ? <span className="ai-error">{error}</span> : line()}</small>
-              </span>
-              <button type="button" className="btn btn-s" disabled={busy || st.state === 'syncing'} onClick={() => void now()}>立即同步</button>
-              <button type="button" className="btn btn-s" onClick={() => { setError(''); void api.sync.disconnect() }}>停用</button>
-            </div>
-            <div className="settings-row">
-              <span className="rt">
-                <b>{st.encrypted ? '已加密' : '没有加密'}</b>
-                <small>{st.encrypted ? '云端只有加密后的数据，服务商看不到内容。在其他设备上开启同步时，输入同一个同步密码。' : '云端的数据没有加密。要加密的话，停用后换一个空文件夹重新开启。'}</small>
-              </span>
-            </div>
-          </>
+          editing ? (
+            <SyncForm
+              key={`${st.config.kind}:${st.config.kind === 'webdav' ? `${st.config.url}:${st.config.username}:${st.config.folder}` : st.config.path}`}
+              canEncrypt={st.canEncrypt}
+              initial={st.config}
+              onDone={() => setEditing(false)}
+            />
+          ) : (
+            <>
+              <div className="settings-row">
+                <span className="rt">
+                  <b>{kindLabel(st.config)}</b>
+                  <small role="status">{error ? <span className="ai-error">{error}</span> : line()}</small>
+                </span>
+                <button type="button" className="btn btn-s" disabled={busy || st.state === 'syncing'} onClick={() => void now()}>立即同步</button>
+                <button type="button" className="btn btn-s" onClick={() => { setError(''); setEditing(true) }}>修改…</button>
+                <button type="button" className="btn btn-s" onClick={() => { setError(''); setEditing(false); void api.sync.disconnect() }}>停用</button>
+              </div>
+              <div className="settings-row sync-details">
+                <dl className="sync-kv">
+                  {st.config.kind === 'folder' ? (
+                    <div className="sync-kv-row">
+                      <dt>文件夹路径</dt>
+                      <dd className="path" title={st.config.path}>{st.config.path}</dd>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="sync-kv-row">
+                        <dt>服务器地址</dt>
+                        <dd className="path" title={st.config.url}>{st.config.url}</dd>
+                      </div>
+                      <div className="sync-kv-row">
+                        <dt>{st.config.url.startsWith(JIANGUOYUN) ? '坚果云账号' : '用户名'}</dt>
+                        <dd className="path" title={st.config.username}>{st.config.username}</dd>
+                      </div>
+                      <div className="sync-kv-row">
+                        <dt>同步文件夹</dt>
+                        <dd className="path" title={st.config.folder}>{st.config.folder}</dd>
+                      </div>
+                      <div className="sync-kv-row">
+                        <dt>{st.config.url.startsWith(JIANGUOYUN) ? '应用密码' : '密码'}</dt>
+                        <dd>{st.config.hasPassword !== false ? <span className="sync-saved"><Icon name="done" size={14} />已加密保存</span> : <span className="hint">未保存</span>}</dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+              </div>
+              <div className="settings-row">
+                <span className="rt">
+                  <b>{st.encrypted ? '已加密' : '没有加密'}</b>
+                  <small>{st.encrypted ? '云端只有加密后的数据，服务商看不到内容；同步密钥已加密保存。在其他设备上开启同步时，输入同一个同步密码。' : '云端的数据没有加密。要加密的话，点“修改…”换一个空文件夹重新开启。'}</small>
+                </span>
+              </div>
+            </>
+          )
         ) : setting ? (
           <SyncForm canEncrypt={st.canEncrypt} onDone={() => setSetting(false)} />
         ) : (
@@ -103,24 +149,37 @@ export function SyncSettings() {
   )
 }
 
-function SyncForm({ canEncrypt, onDone }: { canEncrypt: boolean; onDone: () => void }) {
-  const [kind, setKind] = useState<Kind>('jianguoyun')
-  const [url, setUrl] = useState('')
-  const [username, setUsername] = useState('')
+function SyncForm({ canEncrypt, initial, onDone }: { canEncrypt: boolean; initial?: SyncConfig; onDone: () => void }) {
+  const isEdit = !!initial
+  const [kind, setKind] = useState<Kind>(() => initialKind(initial))
+  const [url, setUrl] = useState(() => (initial?.kind === 'webdav' && !initial.url.startsWith(JIANGUOYUN) ? initial.url : ''))
+  const [username, setUsername] = useState(() => (initial?.kind === 'webdav' ? initial.username : ''))
   const [password, setPassword] = useState('')
-  const [path, setPath] = useState('')
+  const [changePassword, setChangePassword] = useState(() => !(initial?.kind === 'webdav' && initial.hasPassword !== false))
+  const [path, setPath] = useState(() => (initial?.kind === 'folder' ? initial.path : ''))
   /** 服务器上放同步库的文件夹，几台设备要填同一个 */
-  const [folder, setFolder] = useState('Flax')
+  const [folder, setFolder] = useState(() => (initial?.kind === 'webdav' ? initial.folder : 'Flax'))
   // 第二步：那里有没有同步库
-  const [found, setFound] = useState<{ exists: boolean; encrypted: boolean } | null>(null)
+  const [found, setFound] = useState<{ exists: boolean; encrypted: boolean; sameLibrary?: boolean } | null>(null)
+  const [reenterSyncPw, setReenterSyncPw] = useState(false)
   const [encrypt, setEncrypt] = useState(true)
   const [pw1, setPw1] = useState('')
   const [pw2, setPw2] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const conn = (): SyncConnect => (kind === 'folder' ? { kind: 'folder', path } : { kind: 'webdav', url: kind === 'jianguoyun' ? JIANGUOYUN : url.trim(), username: username.trim(), password, folder: cleanFolder(folder) })
-  const step1Ok = kind === 'folder' ? !!path : !!username.trim() && !!password && !!cleanFolder(folder) && (kind === 'jianguoyun' || /^https?:\/\/.+/.test(url.trim()))
+  const conn = (): SyncConnect => {
+    if (kind === 'folder') return { kind: 'folder', path }
+    return {
+      kind: 'webdav',
+      url: kind === 'jianguoyun' ? JIANGUOYUN : url.trim(),
+      username: username.trim(),
+      ...(changePassword || !isEdit ? { password } : {}),
+      folder: cleanFolder(folder)
+    }
+  }
+  const hasPass = kind === 'folder' || (!changePassword && isEdit) || !!password
+  const step1Ok = kind === 'folder' ? !!path : !!username.trim() && hasPass && !!cleanFolder(folder) && (kind === 'jianguoyun' || /^https?:\/\/.+/.test(url.trim()))
 
   const step = async (fn: () => Promise<void>) => {
     setBusy(true)
@@ -133,32 +192,57 @@ function SyncForm({ canEncrypt, onDone }: { canEncrypt: boolean; onDone: () => v
       setBusy(false)
     }
   }
-  const check = () => step(async () => setFound(await api.sync.probe(conn())))
-  const join = () => step(async () => {
-    await api.sync.connect(conn(), found?.encrypted ? pw1 : null)
-    onDone()
-  })
-  const create = () => step(async () => {
-    await api.sync.connect(conn(), encrypt ? pw1 : null)
-    onDone()
-  })
+  const check = () =>
+    step(async () => {
+      const res = await api.sync.probe(conn())
+      setReenterSyncPw(false)
+      setFound(res)
+    })
+  const join = () =>
+    step(async () => {
+      const keepExisting = found?.encrypted && found.sameLibrary && !reenterSyncPw
+      await api.sync.connect(conn(), keepExisting ? undefined : found?.encrypted ? pw1 : null)
+      onDone()
+    })
+  const create = () =>
+    step(async () => {
+      await api.sync.connect(conn(), encrypt ? pw1 : null)
+      onDone()
+    })
 
   if (found) {
-    const back = <button type="button" className="btn" disabled={busy} onClick={() => { setFound(null); setPw1(''); setPw2(''); setError('') }}>返回</button>
+    const back = <button type="button" className="btn" disabled={busy} onClick={() => { setFound(null); setPw1(''); setPw2(''); setReenterSyncPw(false); setError('') }}>返回</button>
     if (found.exists) {
+      const keepExisting = found.encrypted && found.sameLibrary && !reenterSyncPw
+      const needPw = found.encrypted && !keepExisting
       return (
-        <form className="svc-form fields" onSubmit={(e) => { e.preventDefault(); if (!busy && (!found.encrypted || pw1)) void join() }}>
+        <form className="svc-form fields" onSubmit={(e) => { e.preventDefault(); if (!busy && (!needPw || pw1)) void join() }}>
           <span className="hint svc-tip">
-            {found.encrypted ? '这里已经有一个 Flax 同步库。输入当时设置的同步密码，这台电脑的资料会和它合并。' : '这里已经有一个没有加密的 Flax 同步库，开启后这台电脑的资料会和它合并。'}
+            {keepExisting
+              ? '这里还是当前连接的加密同步库，可以直接保存新连接配置并沿用已保存的同步密钥。'
+              : found.encrypted
+                ? '这里已经有一个 Flax 同步库。输入当时设置的同步密码，这台电脑的资料会和它合并。'
+                : '这里已经有一个没有加密的 Flax 同步库，开启后这台电脑的资料会和它合并。'}
           </span>
-          {found.encrypted && (
+          {keepExisting && (
+            <div className="field">
+              <div className="key-row">
+                <span><Icon name="done" size={14} />沿用已保存的同步密钥</span>
+                <button type="button" className="link" onClick={() => setReenterSyncPw(true)}>重新输入同步密码</button>
+              </div>
+            </div>
+          )}
+          {needPw && (
             <label className="field">
               <span className="field-l">同步密码</span>
               <input className="input" type="password" autoComplete="off" value={pw1} onChange={(e) => setPw1(e.target.value)} autoFocus />
             </label>
           )}
           <div className="field act-row">
-            <button type="submit" className="btn btn-p" disabled={busy || (found.encrypted && !pw1)}>{busy ? <Spinner /> : null}{busy && found.encrypted ? '正在验证' : '开启同步'}</button>
+            <button type="submit" className="btn btn-p" disabled={busy || (needPw && !pw1)}>
+              {busy ? <Spinner /> : null}
+              {busy && needPw ? '正在验证' : isEdit ? '保存配置' : '开启同步'}
+            </button>
             {back}
             {error && <span className="ai-error" role="status">{error}</span>}
           </div>
@@ -192,7 +276,7 @@ function SyncForm({ canEncrypt, onDone }: { canEncrypt: boolean; onDone: () => v
           <span className="hint svc-tip">不加密时，能登录这个账号的人都能看到你的论文和笔记。</span>
         )}
         <div className="field act-row">
-          <button type="submit" className="btn btn-p" disabled={busy || !ok}>{busy ? <Spinner /> : null}开启同步</button>
+          <button type="submit" className="btn btn-p" disabled={busy || !ok}>{busy ? <Spinner /> : null}{isEdit ? '保存并开启' : '开启同步'}</button>
           {back}
           {error && <span className="ai-error" role="status">{error}</span>}
         </div>
@@ -233,10 +317,17 @@ function SyncForm({ canEncrypt, onDone }: { canEncrypt: boolean; onDone: () => v
               <span className="field-l">{kind === 'jianguoyun' ? '坚果云账号（邮箱或手机号）' : '用户名'}</span>
               <input className="input" type="text" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} spellCheck={false} />
             </label>
-            <label className="field">
+            <div className="field">
               <span className="field-l">{kind === 'jianguoyun' ? '应用密码' : '密码'}</span>
-              <input className="input" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!canEncrypt} />
-            </label>
+              {changePassword ? (
+                <input className="input" type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!canEncrypt} />
+              ) : (
+                <div className="key-row">
+                  <span><Icon name="done" size={14} />已加密保存</span>
+                  <button type="button" className="link" onClick={() => setChangePassword(true)}>更换</button>
+                </div>
+              )}
+            </div>
           </div>
           {kind === 'jianguoyun' && <span className="hint svc-tip">应用密码不是登录密码：在坚果云网页版的“账户信息 › 安全选项 › 第三方应用管理”里添加一个应用，就会生成。</span>}
           <span className="hint svc-tip">{isWeb ? '密码只保存在服务端，并用服务端密钥加密。' : `密码只保存在这台电脑上，用${KEYCHAIN}加密。`}{!canEncrypt && <span className="ai-error"> {KEYCHAIN}不可用，暂时不能开启同步。</span>}</span>

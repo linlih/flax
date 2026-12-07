@@ -772,6 +772,13 @@ kbd { font-family: inherit; font-size: 12px; color: var(--text-2); white-space: 
 .field-check { display: flex; align-items: center; gap: 8px; padding: 12px 14px; color: var(--text); cursor: pointer; }
 .field-check input { margin: 0; }
 .key-row .path { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.sync-details { padding-top: 10px; padding-bottom: 10px; background: var(--bg); }
+.sync-kv { display: flex; flex-direction: column; gap: 6px; width: 100%; margin: 0; }
+.sync-kv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; align-items: baseline; font-size: 13px; }
+.sync-kv-row dt { color: var(--text-2); }
+.sync-kv-row dd { margin: 0; color: var(--text); min-width: 0; }
+.sync-saved { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
+.sync-saved svg { color: var(--ok-text); }
 
 /* —— 全文搜索：命中的论文行下面列出在哪一页、哪条批注里找到 —— */
 .td.has-hits { height: auto; min-height: 60px; padding-top: 10px; padding-bottom: 10px; align-items: start; }
