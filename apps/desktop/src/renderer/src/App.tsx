@@ -22,11 +22,13 @@ import { STATUS_LABEL } from './lib/format'
 import { useAiStatus } from './lib/ai'
 import { identifyWithAi } from './lib/identify'
 import type { ReadingStatus, TextHit } from '@flax/core'
+import { LIBRARY_CHAT_ID } from '@flax/core'
+import { AiPanel } from './reader/AiPanel'
 import { kickIndexer, pauseIndexing } from './lib/textIndexer'
 import type { ReaderJump } from './reader/Reader'
 
 const TITLES: Record<string, string> = {
-  all: '全部论文', reading: '在读', toread: '待读', terms: '术语', notes: '笔记', settings: '设置', trash: TRASH
+  all: '全部论文', reading: '在读', toread: '待读', ai: '问全库', terms: '术语', notes: '笔记', settings: '设置', trash: TRASH
 }
 // 列表上面的小字：只在比页面标题多说了点什么的时候才有
 const LIST_LABEL: Record<string, string> = { reading: '最近打开的在前' }
@@ -179,7 +181,7 @@ export function App() {
     setReadingId(null)
     if (c === 'settings') return setView('settings')
     if (c === 'addLink') {
-      if (['terms', 'notes', 'settings', 'trash'].includes(view)) setView('all')
+      if (['ai', 'terms', 'notes', 'settings', 'trash'].includes(view)) setView('all')
       return setLinkOpen(true)
     }
     if (c === 'newNote') {
@@ -295,7 +297,7 @@ export function App() {
 
   const isFileDrag = (e: DragEvent) => e.dataTransfer.types.includes('Files') && !e.dataTransfer.types.includes(PAPER_DRAG_TYPE)
   const empty = lib.loaded && lib.papers.length === 0
-  const listView = !['terms', 'notes', 'settings', 'trash'].includes(view)
+  const listView = !['ai', 'terms', 'notes', 'settings', 'trash'].includes(view)
 
   return (
     <div
@@ -335,6 +337,28 @@ export function App() {
         </header>
         {!lib.loaded ? null : view === 'settings' ? (
           <SettingsView onShortcuts={() => setKeys(true)} />
+        ) : view === 'ai' ? (
+          <div className="library-ai-wrap card">
+            <AiPanel
+              paperId={LIBRARY_CHAT_ID}
+              status={aiStatus}
+              quote={null}
+              hideClose
+              onCite={(page, quote, citedPaperId) => {
+                if (!citedPaperId) return
+                const target = lib.papers.find((x) => x.id === citedPaperId)
+                if (!target) return toast({ text: '引用的论文不在当前列表里' })
+                setSelId(target.id)
+                if (target.files.length) {
+                  setReadingId(target.id)
+                  setJump((j) => ({ page, find: quote.slice(0, 60), n: (j?.n ?? 0) + 1 }))
+                }
+              }}
+              onOpenSettings={() => setView('settings')}
+              onToNote={(md) => void api.notes.create({ title: 'AI 全库问答摘录', body: md }).then((n) => { setView('notes'); setNoteId(n.id) })}
+              onHide={() => setView('all')}
+            />
+          </div>
         ) : view === 'notes' ? (
           <NotesView notes={notes} papers={lib.papers} openId={noteId} onOpen={setNoteId} onOpenNoteTitle={(t) => void openNoteTitle(t)} onOpenAnnotation={(id) => void openAnnotation(id)} />
         ) : view === 'trash' ? (

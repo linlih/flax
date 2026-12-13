@@ -12,6 +12,7 @@ const LIBRARY: { id: View; label: string; icon: IconName }[] = [
   { id: 'all', label: '全部论文', icon: 'all' }
 ]
 const KNOWLEDGE: { id: View; label: string; icon: IconName }[] = [
+  { id: 'ai', label: '问全库', icon: 'sparkle' },
   { id: 'terms', label: '术语', icon: 'terms' },
   { id: 'notes', label: '笔记', icon: 'notes' }
 ]
@@ -56,7 +57,7 @@ export function Sidebar(p: Props) {
     <button key={n.id} type="button" className="side" aria-current={p.view === n.id ? 'page' : undefined} onClick={() => p.onSelect(n.id)}>
       <Icon name={n.icon} />
       <span className="side-l">{n.label}</span>
-      <span className="count num">{p.counts[n.id] ?? 0}</span>
+      {p.counts[n.id] !== undefined && <span className="count num">{p.counts[n.id]}</span>}
     </button>
   )
 

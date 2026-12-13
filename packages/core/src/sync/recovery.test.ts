@@ -8,7 +8,7 @@ import { Library, LibraryTooNewError, resetDeviceIdentity } from '../library'
 import { Hlc } from './hlc'
 import type { PaperMeta } from '../model'
 import { createLibrary, SyncEngine } from './engine'
-import type { Backend } from './backend'
+import { webdav, type Backend } from './backend'
 import { memoryBackend, nodeCodec } from './node.testutil'
 
 const meta = (title: string): PaperMeta => ({ title, authors: [{ family: 'V' }], identifiers: {}, source: 'user' })
@@ -266,4 +266,49 @@ it('notifies onApplied for partial pulls even when a later device fails', async 
   await expect(engineC.sync()).rejects.toThrow('rate limited')
   expect(appliedCalls).toBe(1)
   expect(libC.listPapers().length).toBe(1)
+})
+
+it('inspect detects behind segments and gaps, and reconcile recovers missed records without data loss', async () => {
+  const base = memoryBackend()
+  const { key } = await createLibrary(base, nodeCodec, null)
+  const a = open(base, key)
+  const b = open(base, key)
+  a.lib.addPaper(meta('p1')); await a.engine.sync()
+  a.lib.addPaper(meta('p2')); await a.engine.sync()
+
+  const h1 = await b.engine.inspect()
+  expect(h1.status).toBe('warn')
+  expect(h1.devices[0]!.behindSegments).toBe(2)
+
+  // 先同步拿到 p1、p2，再故意把游标改错（超前到 2），模拟错过某段后的无损重对账
+  await b.engine.sync()
+  expect(titles(b.lib)).toEqual(['p1', 'p2'])
+  b.lib.addPaper(meta('local B'))
+  b.lib.metaSet('sync.cursors', JSON.stringify({ [a.lib.deviceId]: 99 }))
+  a.lib.addPaper(meta('p3')); await a.engine.sync()
+  await b.engine.sync()
+  expect(titles(b.lib)).toEqual(['local B', 'p1', 'p2'])
+
+  await b.engine.reconcile()
+  expect(titles(b.lib)).toEqual(['local B', 'p1', 'p2', 'p3'])
+  const h2 = await b.engine.inspect()
+  expect(h2.status).toBe('ok')
+})
+
+it('webdav retries transient 503 rate limits before succeeding', async () => {
+  let attempts = 0
+  const dav = webdav({
+    url: 'https://dav.example.com/dav/',
+    username: 'u',
+    password: 'p',
+    retryDelays: [0, 0],
+    fetch: async () => {
+      attempts++
+      if (attempts < 3) return { status: 503, text: async () => '', arrayBuffer: async () => new ArrayBuffer(0) }
+      return { status: 200, text: async () => '', arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }
+    }
+  })
+  const got = await dav.get('flax.json')
+  expect(attempts).toBe(3)
+  expect([...got!]).toEqual([1, 2, 3])
 })

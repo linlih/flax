@@ -508,6 +508,12 @@ export class Library {
     return rows.map((r) => JSON.parse(r.data) as Annotation)
   }
 
+  /** 全库未删除批注（跨库 AI 检索与统计用） */
+  listAllAnnotations(limit = 1000): Annotation[] {
+    const rows = this.db.prepare('SELECT data FROM annotations WHERE deleted = 0 ORDER BY updated_at DESC LIMIT ?').all(limit) as { data: string }[]
+    return rows.map((r) => JSON.parse(r.data) as Annotation)
+  }
+
   /** 按 id 取一条批注（笔记里的引用块跳回原文时用） */
   getAnnotation(id: UUID): Annotation | null {
     const row = this.db.prepare('SELECT data FROM annotations WHERE id = ? AND deleted = 0').get(id) as { data: string } | undefined

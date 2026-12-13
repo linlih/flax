@@ -237,10 +237,20 @@ const ai = {
 const search = c('search', ['pending', 'put', 'query']) as unknown as SearchApi
 
 const sync = {
-  ...c('sync', ['status', 'probe', 'connect', 'disconnect', 'syncNow']),
+  ...c('sync', ['status', 'probe', 'connect', 'disconnect', 'syncNow', 'inspect', 'reconcile']),
   pickFolder: async () => null,
   onStatus: listen('sync:status')
 } as unknown as SyncApi
+
+const diagnostics: PaperApi['diagnostics'] = {
+  summary: () => call('diagnostics.summary'),
+  exportReport: async () => {
+    const r = await call<{ savedPath: string | null; text: string }>('diagnostics.export')
+    download(`flax-diagnostics-${new Date().toISOString().slice(0, 10)}.md`, r.text, 'text/markdown; charset=utf-8')
+    return r
+  },
+  runAutoBackup: () => call('diagnostics.backup')
+}
 
 const off = () => () => {}
 
@@ -255,6 +265,7 @@ export const api: PaperApi = {
   backup: async () => null,
   moveData: async () => false,
   restore: async () => false,
+  diagnostics,
   library,
   notes,
   search,

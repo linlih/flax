@@ -109,7 +109,7 @@ export function AiChat({ paperId, quote, onClose, onCite }: { paperId: string; q
 
         <ScrollView ref={scroller} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
           {turns.length === 0 && !running ? (
-            <Text style={{ color: t.sub, fontSize: 14, lineHeight: 20 }}>问这篇论文的问题。选中一段文字再点"问 AI"，那段文字会和问题一起发过去。</Text>
+            <Text style={{ color: t.sub, fontSize: 14, lineHeight: 20 }}>提问时会自动结合论文信息、你的批注和笔记；选中文字再点"问 AI"可针对局部细问。</Text>
           ) : null}
           {turns.map((turn, i) => {
             const lastUser = i === turns.length - 1 && turn.error ? [...turns].reverse().find((x) => x.role === 'user') : undefined

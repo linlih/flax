@@ -27,6 +27,8 @@ export interface AiServiceDeps {
   uuid?: () => string
   /** 测试时换成假的服务 */
   provider?: (config: AiConfig, key: string | null) => Provider
+  /** 为当前提问动态检索论文或全库上下文（返回 context 与可选 system 提示词；context 不落库，只在请求时附上） */
+  contextFor?: (paperId: string, question: string, quote?: string) => { system?: string; context: string } | null
   /** macOS 自带的翻译；没有就当用不了 */
   apple?: AppleEngine
 }
@@ -237,12 +239,20 @@ export class AiService {
     }
     this.asking.add(paperId)
     const effort = this.effortFor()
+    const rag = this.d.contextFor?.(paperId, q, quoteText)
+    if (rag?.context && history.length > 0) {
+      const last = history[history.length - 1]!
+      history[history.length - 1] = {
+        ...last,
+        text: `以下是检索到的参考文献内容（作答时请优先依据这些内容，并用标记引用页码/原文）：\n\n${rag.context}\n\n---\n\n${last.text}`
+      }
+    }
     return this.start(history, {
       // 回答写回提问时的那个对话（中途切到别的对话也不会写错地方）
       done: (r) => void this.convs.append(convId, { role: 'assistant', text: r.text, ...(r.raw !== undefined ? { raw: r.raw } : {}), rawProvider: r.config.provider, model: r.config.model, usage: r.usage, at: new Date().toISOString() }),
       failed: (message, code) => void this.convs.append(convId, { role: 'assistant', text: '', error: code === 'cancelled' ? '已停止' : message, at: new Date().toISOString() }),
       finally: () => this.asking.delete(paperId)
-    }, { effort })
+    }, { effort, ...(rag?.system ? { system: rag.system } : {}) })
   }
 
   /** 翻译选中的一段：只发这段文字和其中出现的术语译法，不记进对话。context 是查词时词所在的句子 */

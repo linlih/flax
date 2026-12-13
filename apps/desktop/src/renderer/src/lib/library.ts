@@ -51,7 +51,7 @@ export function useSyncStatus(): SyncStatus | null {
 // —— 视图 ——
 
 export type StatusView = 'inbox' | 'reading' | 'toread' | 'done' | 'all'
-export type View = StatusView | 'terms' | 'notes' | 'settings' | 'trash' | `folder:${string}`
+export type View = StatusView | 'terms' | 'notes' | 'ai' | 'settings' | 'trash' | `folder:${string}`
 
 export const STATUS_OF: Partial<Record<View, ReadingStatus>> = { inbox: 'inbox', reading: 'reading', toread: 'to_read', done: 'done' }
 

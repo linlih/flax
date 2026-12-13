@@ -23,6 +23,7 @@ import {
   type HttpFetch,
   type Library,
   type SqlDb,
+  type SyncHealthReport,
   type SyncStore
 } from '@flax/core'
 import type { SyncConnect, SyncStatus } from '../shared/api'
@@ -57,6 +58,8 @@ export interface SyncDeps {
   onStatus: (s: SyncStatus) => void
   /** 合并进来了别的设备的修改 */
   onReceived: () => void
+  /** 脱敏同步日志 */
+  onLog?: (entry: { level: 'info' | 'warn' | 'error'; msg: string; data?: Record<string, unknown> }) => void
   /** 测试时改短 */
   pollMs?: number
   activePollMs?: number
@@ -175,6 +178,7 @@ export class SyncService {
       deviceName: deviceName(),
       platform: process.platform,
       key,
+      ...(this.d.onLog ? { onLog: this.d.onLog } : {}),
       onApplied: () => {
         this.appliedInRun = true
         this.d.onReceived()
@@ -318,6 +322,40 @@ export class SyncService {
   async syncNow(): Promise<void> {
     this.failures = 0
     await this.run(true)
+  }
+
+  async inspect(): Promise<SyncHealthReport> {
+    this.unlock()
+    if (!this.engine) throw new Error('还没有开启同步。')
+    try {
+      return await this.engine.inspect()
+    } catch (e) {
+      throw new Error(message(e))
+    }
+  }
+
+  async reconcile(): Promise<void> {
+    this.unlock()
+    const engine = this.engine
+    if (!engine) throw new Error('还没有开启同步。')
+    this.failures = 0
+    this.set({ state: 'syncing' })
+    this.appliedInRun = false
+    try {
+      const r = await engine.reconcile()
+      if (engine !== this.engine) return
+      if (r.received && !this.appliedInRun) this.d.onReceived()
+      const at = new Date().toISOString()
+      this.d.library.metaSet('sync.lastSync', at)
+      this.set({ state: 'idle', lastSync: at, error: undefined })
+      this.schedule(this.interval())
+      void this.syncFiles()
+    } catch (e) {
+      if (engine !== this.engine) return
+      this.failures++
+      this.set({ state: 'error', error: message(e) })
+      throw new Error(message(e))
+    }
   }
 
   private async run(throwErrors = false): Promise<void> {

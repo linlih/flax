@@ -530,6 +530,38 @@ describe('service', () => {
     await new Promise((r) => setTimeout(r, 10))
     expect(events[0]).toMatchObject({ type: 'error', code: 'no_key' })
   })
+
+  it('attaches retrieved paper context only to outgoing model request, not stored turn text', async () => {
+    const dir = tmp()
+    const events: AiEvent[] = []
+    const seen: RunRequest[] = []
+    const settings = new AiSettings(dir, fakeCrypt())
+    settings.saveService({ vendor: 'anthropic', baseUrl: '' }, 'k')
+    settings.select({ service: 'anthropic', model: 'claude-opus-5-5' })
+    const svc = new AiService({
+      conversations: convs(),
+      settings,
+      contextFor: (paperId, question) => ({
+        system: 'GROUNDED_SYSTEM',
+        context: `[第 2 页] Retrieved context for ${paperId}: ${question}`
+      }),
+      emit: (e) => events.push(e),
+      onStatus: () => {},
+      fetch: async () => new Response(''),
+      provider: () => ({
+        run: async (r) => {
+          seen.push(r)
+          return { text: 'Answer⟦2|Retrieved context⟧', model: 'claude-opus-5-5', usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0 } }
+        },
+        models: async () => [{ id: 'claude-opus-5-5' }]
+      })
+    })
+    svc.ask('paper-rag', 'What is the method?')
+    for (let i = 0; i < 20 && !events.some((e) => e.type === 'done'); i++) await new Promise((r) => setTimeout(r, 5))
+    expect(seen[0]!.system).toBe('GROUNDED_SYSTEM')
+    expect(seen[0]!.turns[0]!.text).toContain('[第 2 页] Retrieved context for paper-rag')
+    expect(svc.conversation('paper-rag')[0]!.text).toBe('What is the method?')
+  })
 })
 
 describe('model lists', () => {

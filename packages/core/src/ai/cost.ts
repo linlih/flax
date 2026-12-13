@@ -13,7 +13,7 @@ export function citeMarker(page: number, quote: string): string {
   return `${CITE_OPEN}${page}|${q}${CITE_CLOSE}`
 }
 
-export type CitedSegment = { kind: 'text'; text: string } | { kind: 'cite'; page: number; quote: string; n: number }
+export type CitedSegment = { kind: 'text'; text: string } | { kind: 'cite'; page: number; quote: string; n: number; paperId?: string }
 
 /**
  * 把回答拆成文字和原文定位。流式输出时末尾可能有半个标记，先藏起来不显示。
@@ -24,16 +24,17 @@ export function splitCitations(text: string): CitedSegment[] {
   if (open >= 0 && text.indexOf(CITE_CLOSE, open) < 0) text = text.slice(0, open)
   const out: CitedSegment[] = []
   const numbers = new Map<string, number>()
-  const re = /⟦\s*(\d+)\s*\|([^⟧]*)⟧/g
+  const re = /⟦\s*(?:([A-Za-z0-9_-]+)#)?(\d+)\s*\|([^⟧]*)⟧/g
   let last = 0
   for (const m of text.matchAll(re)) {
     const i = m.index ?? 0
     if (i > last) out.push({ kind: 'text', text: text.slice(last, i) })
-    const page = Number(m[1])
-    const quote = (m[2] ?? '').trim()
-    const key = `${page}|${quote}`
+    const paperId = m[1] || undefined
+    const page = Number(m[2])
+    const quote = (m[3] ?? '').trim()
+    const key = `${paperId ?? ''}|${page}|${quote}`
     if (!numbers.has(key)) numbers.set(key, numbers.size + 1)
-    out.push({ kind: 'cite', page, quote, n: numbers.get(key)! })
+    out.push({ kind: 'cite', ...(paperId ? { paperId } : {}), page, quote, n: numbers.get(key)! })
     last = i + m[0].length
   }
   if (last < text.length) out.push({ kind: 'text', text: text.slice(last) })

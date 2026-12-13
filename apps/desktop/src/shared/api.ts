@@ -1,5 +1,6 @@
 // 主进程和渲染进程之间的接口。渲染进程只能通过 window.api 调这些方法。
-import type { Annotation, AnnotationPatch, DevicePosition, IdentifyInput, TrashedPaper, Folder, NewAnnotation, Paper, PaperMeta, PaperPatch, ReadingPosition, TagColor, Term, WebCopyResult } from '@flax/core'
+import type { Annotation, AnnotationPatch, AutoBackupInfo, DevicePosition, DiagnosticsSummary, IdentifyInput, TrashedPaper, Folder, NewAnnotation, Paper, PaperMeta, PaperPatch, ReadingPosition, SyncHealthReport, TagColor, Term, WebCopyResult } from '@flax/core'
+export type { AutoBackupInfo, DiagnosticsSummary, SyncHealthReport } from '@flax/core'
 
 export interface LibrarySnapshot {
   papers: Paper[]
@@ -158,6 +159,12 @@ export interface PaperApi {
     set(patch: Partial<ConnectorSettings>): Promise<ConnectorSettings>
     onState(cb: (s: ConnectorState) => void): () => void
   }
+  /** 诊断日志、文件完整性检查与自动轻备份 */
+  diagnostics: {
+    summary(): Promise<DiagnosticsSummary>
+    exportReport(): Promise<{ savedPath: string | null; text: string }>
+    runAutoBackup(): Promise<AutoBackupInfo>
+  }
   /** 别处（浏览器插件、系统通知）要显示某一篇 */
   onShowPaper(cb: (paperId: string) => void): () => void
 }
@@ -207,6 +214,8 @@ export interface SyncApi {
   /** 这台设备停用同步，云端的数据不动 */
   disconnect(): Promise<void>
   syncNow(): Promise<void>
+  inspect(): Promise<SyncHealthReport>
+  reconcile(): Promise<void>
   onStatus(cb: (s: SyncStatus) => void): () => void
 }
 

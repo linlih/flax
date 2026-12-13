@@ -3,12 +3,12 @@
 import { useSyncExternalStore } from 'react'
 import { AppState, Platform } from 'react-native'
 import { File } from 'expo-file-system'
-import { Importer, Library, LibraryTooNewError, type ImportNotice } from '@flax/core'
+import { auditLibraryFiles, buildLibraryContext, buildPaperContext, DiagnosticLog, formatDiagnosticReport, Importer, Library, LibraryTooNewError, LIBRARY_CHAT_ID, type ImportNotice } from '@flax/core'
 import { AiService, AiSettings } from '@flax/core/ai/runtime'
 import { systemTranslate } from './systemTranslate'
 import type { AiEvent, AiStatus } from '@flax/core'
 import { openLibraryDb } from './platform/db'
-import { deletePdf, putPdf } from './platform/files'
+import { deletePdf, hasPdf, putPdf } from './platform/files'
 import { mtCrypto, sha256 } from './platform/hash'
 import { fetchLike, net } from './platform/net'
 import { NoteStore } from './platform/notes'
@@ -94,6 +94,7 @@ function setup() {
   const db = openLibraryDb()
   const library = new Library(db)
   const notes = new NoteStore()
+  const diagLog = new DiagnosticLog()
 
   let syncRef: SyncService | null = null
   const changed = () => {
@@ -119,9 +120,30 @@ function setup() {
 
   const aiListeners = new Set<(e: AiEvent) => void>()
   const aiSettings = new AiSettings(aiSettingsStorage, keychain)
+  const allNotes = () =>
+    notes
+      .list()
+      .map((n) => {
+        const full = notes.read(n.id)
+        return full ? { title: n.title, ...(n.paperId ? { paperId: n.paperId } : {}), body: full.body } : null
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x)
+
   const ai = new AiService({
     settings: aiSettings,
     conversations: library.conversations(),
+    contextFor: (paperId, question, quote) => {
+      if (paperId === LIBRARY_CHAT_ID) {
+        const papers = library.listPapers()
+        if (!papers.length) return null
+        const r = buildLibraryContext({ papers, annotations: library.listAllAnnotations(1000), notes: allNotes(), question, ...(quote ? { quote } : {}) })
+        return r.context ? { system: r.system, context: r.context } : null
+      }
+      const paper = library.getPaper(paperId)
+      if (!paper) return null
+      const r = buildPaperContext({ paper, pages: [], annotations: library.listAnnotations(paperId), notes: allNotes().filter((n) => n.paperId === paperId), question, ...(quote ? { quote } : {}) })
+      return r.context ? { system: r.system, context: r.context } : null
+    },
     emit: (e) => {
       for (const l of aiListeners) l(e)
       if (e.type !== 'delta') syncRef?.poke()
@@ -153,6 +175,7 @@ function setup() {
     notes,
     deviceName: device,
     onStatus: (_s: SyncStatus) => bump('sync'),
+    onLog: (e) => diagLog.record(e.level, 'sync', e.msg, e.data),
     onReceived: () => {
       // 别的设备永久删除了论文：这台上那些 PDF 也清掉
       void cleanFiles()
@@ -183,6 +206,33 @@ function setup() {
     notesChanged: () => {
       bump('notes')
       sync.poke()
+    },
+    exportDiagnostics: async () => {
+      const fileAudit = auditLibraryFiles(library, (h) => hasPdf(h))
+      const st = sync.get()
+      const health = st.config ? await sync.inspect().catch(() => null) : null
+      const counts = Object.values(library.annotationCounts()).reduce((a, b) => a + b, 0)
+      return formatDiagnosticReport({
+        version: 'mobile',
+        platform: Platform.OS,
+        dataDir: 'app-sandbox',
+        library: {
+          papers: library.listPapers().length,
+          trash: library.listTrash().length,
+          folders: library.listFolders().length,
+          annotations: counts
+        },
+        sync: {
+          state: st.state,
+          encrypted: st.encrypted,
+          ...(st.lastSync ? { lastSync: st.lastSync } : {}),
+          ...(st.error ? { error: st.error } : {}),
+          ...(st.config ? { kind: 'webdav', endpoint: st.config.url } : {})
+        },
+        health,
+        fileAudit,
+        logs: diagLog.recent(120)
+      })
     },
     onAi: (l: (e: AiEvent) => void) => {
       aiListeners.add(l)

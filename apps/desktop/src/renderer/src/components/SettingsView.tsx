@@ -2,7 +2,7 @@
 // AI 服务可以加好几家，每家填自己的 Key；用哪个模型在对话里选，这里不管。
 import { useEffect, useState } from 'react'
 import { AI_VENDORS, vendorOf } from '../../../shared/aiVendors'
-import type { AiService, AiStatus, Appearance, UpdateState } from '../../../shared/api'
+import type { AiService, AiStatus, Appearance, DiagnosticsSummary, UpdateState } from '../../../shared/api'
 import { host, serviceName, useAiStatus } from '../lib/ai'
 import { api } from '../lib/library'
 import { FILES_APP, isWeb, kbd, KEYCHAIN } from '../lib/platform'
@@ -108,10 +108,26 @@ function DataSection() {
   const [dir, setDir] = useState('')
   const [restoreError, setRestoreError] = useState('')
   const [moveError, setMoveError] = useState('')
+  const [diag, setDiag] = useState<DiagnosticsSummary | null>(null)
+  const [snapBusy, setSnapBusy] = useState(false)
+  const [snapError, setSnapError] = useState('')
   const [backup, setBackup] = useState<{ state: 'busy' } | { state: 'done'; path: string } | { state: 'error'; message: string } | null>(null)
   useEffect(() => {
     void api.info().then((i) => setDir(i.dataDir))
+    void api.diagnostics.summary().then(setDiag).catch(() => {})
   }, [])
+  const runAutoSnap = async () => {
+    setSnapError('')
+    setSnapBusy(true)
+    try {
+      const info = await api.diagnostics.runAutoBackup()
+      setDiag((d) => (d ? { ...d, autoBackup: info } : d))
+    } catch (e) {
+      setSnapError(errText(e))
+    } finally {
+      setSnapBusy(false)
+    }
+  }
   const run = async () => {
     setBackup({ state: 'busy' })
     try {
@@ -153,6 +169,15 @@ function DataSection() {
           </span>
           <button type="button" className="btn btn-s" onClick={() => { setRestoreError(''); void api.restore().catch((e: unknown) => setRestoreError(errText(e))) }}>恢复…</button>
         </div>
+        <div className="settings-row">
+          <span className="rt">
+            <b>自动轻备份</b>
+            <small>
+              {snapError ? <span className="ai-error">{snapError}</span> : diag?.autoBackup ? `最近：${diag.autoBackup.at.replace('T', ' ').slice(0, 16)} · 保留 ${diag.autoBackup.count} 份（仅数据库与笔记，已校验）` : '定期自动保存数据库与笔记快照（不含大体积 PDF），保留最近 5 份。'}
+            </small>
+          </span>
+          <button type="button" className="btn btn-s" disabled={snapBusy} onClick={() => void runAutoSnap()}>{snapBusy ? <><Spinner />正在快照</> : '立即快照'}</button>
+        </div>
       </div>
     </section>
   )
@@ -172,11 +197,30 @@ function updateText(u: UpdateState): string | null {
 function AboutSection({ onShortcuts }: { onShortcuts: () => void }) {
   const [version, setVersion] = useState('')
   const [update, setUpdate] = useState<UpdateState>({ kind: 'idle' })
+  const [diag, setDiag] = useState<DiagnosticsSummary | null>(null)
+  const [diagBusy, setDiagBusy] = useState(false)
+  const [diagMsg, setDiagMsg] = useState('')
   useEffect(() => {
     void api.info().then((i) => setVersion(i.version))
     void api.update.state().then(setUpdate)
+    void api.diagnostics.summary().then(setDiag).catch(() => {})
     return api.update.onState(setUpdate)
   }, [])
+  const exportDiag = async () => {
+    setDiagMsg('')
+    setDiagBusy(true)
+    try {
+      const r = await api.diagnostics.exportReport()
+      setDiagMsg(r.savedPath ? `已保存：${r.savedPath}` : isWeb ? '已下载诊断报告' : '')
+    } catch (e) {
+      setDiagMsg(`导出失败：${errText(e)}`)
+    } finally {
+      setDiagBusy(false)
+    }
+  }
+  const auditText = diag
+    ? `PDF 检查：${diag.fileAudit.presentLocal}/${diag.fileAudit.referencedFiles} 本机可用${diag.fileAudit.missingLocal.length ? `（${diag.fileAudit.missingLocal.length} 项未在本机）` : ''} · 日志 ${diag.recentLogs.length} 条`
+    : '导出脱敏后的同步状态、文件核对与最近日志（不含密钥和正文）。'
   return (
     <section className="tray settings" aria-labelledby="h-about">
       <div className="tray-h"><h2 id="h-about" className="lbl" style={{ margin: 0 }}>关于</h2></div>
@@ -188,6 +232,10 @@ function AboutSection({ onShortcuts }: { onShortcuts: () => void }) {
           ) : (
             <button type="button" className="btn btn-s" disabled={update.kind === 'checking' || update.kind === 'downloading'} onClick={() => void api.update.check()}>检查更新</button>
           )}
+        </div>
+        <div className="settings-row">
+          <span className="rt"><b>诊断报告与文件检查</b><small>{diagMsg || auditText}</small></span>
+          <button type="button" className="btn btn-s" disabled={diagBusy} onClick={() => void exportDiag()}>{diagBusy ? <><Spinner />生成中</> : '导出诊断…'}</button>
         </div>
         <div className="settings-row">
           <span className="rt"><b>键盘快捷键</b><small>{kbd('⌘/')} 随时打开</small></span>

@@ -7,6 +7,9 @@ import { createRequire } from 'node:module'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
+  auditLibraryFiles,
+  DiagnosticLog,
+  formatDiagnosticReport,
   IDENTIFY_IMAGES_MAX,
   IDENTIFY_TEXT_MAX,
   Library,
@@ -23,6 +26,8 @@ import {
   type TagColor
 } from '@flax/core'
 import type { ImportNotice, LibrarySnapshot, SyncConnect } from '../../desktop/src/shared/api'
+import { createAiContextProvider } from '../../desktop/src/main/aiContext'
+import { AutoBackupManager, createFileLogSink } from '../../desktop/src/main/reliability'
 import { AiService, importConversationFiles } from '../../desktop/src/main/ai/service'
 import { AiSettings } from '../../desktop/src/main/ai/settings'
 import { deviceName } from '../../desktop/src/main/device'
@@ -30,7 +35,7 @@ import { Importer } from '../../desktop/src/main/importer'
 import { createLocalCrypt } from '../../desktop/src/main/localCrypt'
 import { createNet } from '../../desktop/src/main/net'
 import { NoteStore } from '../../desktop/src/main/notes'
-import { createAuth } from './auth'
+import { createAuth, createLoginRateLimiter } from './auth'
 import { createBlobStore, sha256, type BlobStore } from './blobStore'
 import { isLoopbackHost, type ServerConfig } from './config'
 import { createSearch } from './search'
@@ -124,6 +129,8 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
   mkdirSync(config.dataDir, { recursive: true })
   const fetchImpl = deps.fetchImpl ?? fetch
   const version = deps.version ?? resolveVersion()
+  const diagLog = new DiagnosticLog({ sink: createFileLogSink(join(config.dataDir, 'logs')) })
+  const loginLimiter = createLoginRateLimiter()
   const auth = createAuth({
     password: config.password,
     secretFile: join(config.dataDir, 'server.secret'),
@@ -254,6 +261,7 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
       return { status: r.status, text: () => r.text(), arrayBuffer: () => r.arrayBuffer() }
     },
     onStatus: (st) => send('sync:status', st),
+    onLog: (e) => diagLog.record(e.level, 'sync', e.msg, e.data),
     onReceived: () => {
       void cleanFiles()
       notes.scan()
@@ -265,6 +273,14 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
 
   const search = createSearch({ db: searchDb, library, blobs, notes })
   search.prune()
+  const autoBackup = new AutoBackupManager({
+    db,
+    dataDir: config.dataDir,
+    backupRoot: join(config.dataDir, 'auto-backups'),
+    log: diagLog
+  })
+  const autoBackupTimer = setTimeout(() => void autoBackup.maybeRun().catch(() => {}), 15_000)
+  autoBackupTimer.unref()
 
   const webCopy = createWebCopies({
     cacheRoot: join(config.dataDir, 'arxiv-html'),
@@ -281,6 +297,7 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
   const ai = new AiService({
     conversations,
     settings: new AiSettings(aiDir, crypt),
+    contextFor: createAiContextProvider({ library, searchDb: search, notes }),
     emit: (e) => {
       send('ai:event', e)
       if (e.type !== 'delta') sync.poke()
@@ -517,6 +534,53 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
     'sync.connect': (c, pw) => sync.connect(conn(c), pw === null ? null : pw === undefined ? undefined : str(pw, 'password')),
     'sync.disconnect': () => sync.disconnect(),
     'sync.syncNow': () => sync.syncNow(),
+    'sync.inspect': () => sync.inspect(),
+    'sync.reconcile': () => sync.reconcile(),
+
+    'diagnostics.summary': async () => {
+      const hashes = library.liveFileHashes()
+      const present = new Set<string>()
+      for (const h of hashes) if (await blobs.has(h)) present.add(h)
+      return {
+        fileAudit: auditLibraryFiles(library, (h) => present.has(h)),
+        autoBackup: autoBackup.latest(),
+        recentLogs: diagLog.recent(80)
+      }
+    },
+    'diagnostics.backup': () => autoBackup.runNow(),
+    'diagnostics.export': async () => {
+      const hashes = library.liveFileHashes()
+      const present = new Set<string>()
+      for (const h of hashes) if (await blobs.has(h)) present.add(h)
+      const fileAudit = auditLibraryFiles(library, (h) => present.has(h))
+      const syncSt = sync.get()
+      const health = syncSt.config ? await sync.inspect().catch(() => null) : null
+      const counts = Object.values(library.annotationCounts()).reduce((a, b) => a + b, 0)
+      const text = formatDiagnosticReport({
+        version,
+        platform: `server (${process.platform}/${process.arch})`,
+        dataDir: config.storage.kind === 'tos' ? `TOS:${config.storage.bucket}` : config.dataDir,
+        library: {
+          papers: library.listPapers().length,
+          trash: library.listTrash().length,
+          folders: library.listFolders().length,
+          annotations: counts,
+          indexedFiles: search.indexedCount()
+        },
+        sync: {
+          state: syncSt.state,
+          encrypted: syncSt.encrypted,
+          ...(syncSt.lastSync ? { lastSync: syncSt.lastSync } : {}),
+          ...(syncSt.error ? { error: syncSt.error } : {}),
+          ...(syncSt.config ? { kind: syncSt.config.kind, endpoint: syncSt.config.kind === 'webdav' ? syncSt.config.url : syncSt.config.path } : {})
+        },
+        health,
+        fileAudit,
+        autoBackup: autoBackup.latest(),
+        logs: diagLog.recent(200)
+      })
+      return { savedPath: null, text }
+    },
 
     'ai.status': () => ai.status(),
     'ai.saveService': (service, key) => ai.saveService(service as never, key === null ? null : typeof key === 'string' ? key : undefined),
@@ -579,10 +643,19 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
     }
 
     if (req.method === 'POST' && pathname === '/api/login') {
+      const ip = (typeof req.headers['x-forwarded-for'] === 'string' ? req.headers['x-forwarded-for'].split(',')[0]?.trim() : '') || req.socket.remoteAddress || 'unknown'
+      const gate = loginLimiter.check(ip)
+      if (!gate.ok) {
+        diagLog.warn('server', 'login.rate_limited', { ip })
+        return json(res, 429, { ok: false, error: `尝试次数过多，请 ${Math.ceil(gate.retryAfterSec / 60)} 分钟后再试` }, { 'Retry-After': String(gate.retryAfterSec) })
+      }
       const body = JSON.parse((await readBody(req, 8192)).toString('utf8') || '{}') as { password?: unknown }
       if (typeof body.password !== 'string' || !auth.verifyPassword(body.password)) {
+        loginLimiter.fail(ip)
+        diagLog.warn('server', 'login.failed', { ip })
         return json(res, 401, { ok: false, error: '口令不对' })
       }
+      loginLimiter.reset(ip)
       const cookie = auth.issueCookie(req)
       return json(res, 200, { ok: true }, cookie ? { 'Set-Cookie': cookie } : {})
     }
@@ -746,12 +819,14 @@ export function createFlaxServer(config: ServerConfig, deps: CreateServerDeps = 
     async close() {
       clearInterval(heartbeat)
       clearInterval(sweepUploads)
+      clearTimeout(autoBackupTimer)
       for (const c of sseClients) c.end()
       sseClients.clear()
       sync.stop()
       notes.close()
       await new Promise<void>((resolve) => server.close(() => resolve()))
       try {
+        db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
         db.close()
       } catch {
         /* already closed */

@@ -1,7 +1,7 @@
 // 阅读器右栏的 AI 标签：就是一个对话框。不会自己去读论文；
 // 在论文里选中一段、点"问 AI"（或右键），那段文字挂在输入框上，跟问题一起发出去。
 import { useEffect, useRef, useState } from 'react'
-import { stripCitations } from '@flax/core'
+import { LIBRARY_CHAT_ID, stripCitations } from '@flax/core'
 import type { AiChatTurn, AiConversationList, AiStatus } from '../../../shared/api'
 import { editedLabel } from '../lib/notes'
 import { AiText } from '../components/AiText'
@@ -17,13 +17,18 @@ interface Props {
   status: AiStatus | null
   /** 从论文里选中、拿来问的文字；n 变了就重新挂一次 */
   quote: { text: string; n: number } | null
-  onCite: (page: number, quote: string) => void
+  onCite: (page: number, quote: string, paperId?: string) => void
   onOpenSettings: () => void
   onToNote: (markdown: string) => void
   onHide: () => void
+  /** 在全库独立视图里不显示“隐藏右侧栏”按钮 */
+  hideClose?: boolean
 }
 
-export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNote, onHide }: Props) {
+const PAPER_STARTERS = ['用几句话总结这篇论文解决什么问题、怎么做的', '有哪些核心实验结论和局限性？', '梳理我在论文里的批注和笔记重点']
+const LIBRARY_STARTERS = ['总结我最近读过或批注的论文重点', '对比库里相关论文在方法或实验上的差异', '我的笔记和批注里围绕什么核心问题展开？']
+
+export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNote, onHide, hideClose }: Props) {
   const [turns, setTurns] = useState<AiChatTurn[]>([])
   const [convs, setConvs] = useState<AiConversationList>({ current: null, list: [] })
   const refreshConvs = () => void api.ai.conversations(paperId).then(setConvs)
@@ -71,7 +76,7 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
       <div className="ai-panel ai-empty">
         <div className="panel-head ai-empty-head">
           <h2 className="panel-title">AI</h2>
-          <HideButton onHide={onHide} />
+          {!hideClose && <HideButton onHide={onHide} />}
         </div>
         <Icon name="sparkle" size={22} />
         <p>连接 AI 服务后就能在这里提问。</p>
@@ -140,9 +145,17 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
       <div className="panel-head ai-head">
         <ChatHistory convs={convs} busy={busy} onOpen={(id) => void openChat(id)} onDelete={(id) => void deleteChat(id)} onRename={(id, t) => void renameChat(id, t)} />
         {usable && <button type="button" className="icon-btn tool" aria-label="新对话" title="新对话（之前的在左边的历史里）" disabled={busy || (convs.current === null && turns.length === 0)} onClick={() => void newChat()}><Icon name="plus" size={16} /></button>}
-        <HideButton onHide={onHide} />
+        {!hideClose && <HideButton onHide={onHide} />}
       </div>
       <div className="ai-scroll" ref={list}>
+        {turns.length === 0 && !live && (
+          <div className="ai-starters">
+            <p className="hint">{paperId === LIBRARY_CHAT_ID ? '基于全库已建立索引的论文全文、批注与笔记作答，引用编号可直接跳到对应论文页。' : '提问时会自动检索当前论文的全文页、批注与笔记，引用编号可直接跳到对应页。'}</p>
+            {ready && (paperId === LIBRARY_CHAT_ID ? LIBRARY_STARTERS : PAPER_STARTERS).map((prompt) => (
+              <button key={prompt} type="button" className="ai-starter" onClick={() => void send(prompt)}>{prompt}</button>
+            ))}
+          </div>
+        )}
         {turns.map((t, i) =>
           t.role === 'user' ? (
             <div key={i} className="ai-q">

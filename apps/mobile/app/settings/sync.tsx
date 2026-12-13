@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { Alert, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native'
 import { Stack } from 'expo-router'
-import { addedLabel, plainHttp, PLAIN_HTTP_HINT } from '@flax/core'
-import { app, useVersion } from '../../src/services'
+import { addedLabel, plainHttp, PLAIN_HTTP_HINT, type SyncHealthReport } from '@flax/core'
+import { app, showNotice, useVersion } from '../../src/services'
+import { copyText } from '../../src/actions'
 import { JIANGUOYUN } from '../../src/sync'
 import { Button, Chip, Field } from '../../src/ui/kit'
 import { useTheme } from '../../src/ui/theme'
@@ -29,12 +30,48 @@ function Connected() {
   const s = app()
   const st = s.sync.get()
   const [busy, setBusy] = useState(false)
+  const [health, setHealth] = useState<SyncHealthReport | null>(null)
   const [err, setErr] = useState('')
   const now = async () => {
     setBusy(true)
     setErr('')
     try {
       await s.sync.syncNow()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const inspect = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      setHealth(await s.sync.inspect())
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const reconcile = async () => {
+    setBusy(true)
+    setErr('')
+    try {
+      await s.sync.reconcile()
+      setHealth(await s.sync.inspect().catch(() => null))
+      showNotice('已重新校验同步')
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const copyDiag = async () => {
+    setBusy(true)
+    try {
+      const report = await s.exportDiagnostics()
+      await copyText(report, '已复制脱敏诊断报告')
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
     } finally {
@@ -64,6 +101,25 @@ function Connected() {
       </View>
       <Text style={{ color: t.sub, fontSize: 13, lineHeight: 19 }}>论文信息、批注、笔记、AI 对话随时同步。别的设备加的 PDF 不自动下载，打开时才下载，省手机空间。</Text>
       <Button title="立即同步" onPress={() => void now()} busy={busy || st.state === 'syncing'} />
+      <Button title="检查同步状态" kind="tonal" onPress={() => void inspect()} busy={busy} />
+      <Button title="重新校验并拉取" kind="outline" onPress={() => void reconcile()} busy={busy} />
+      <Button title="复制诊断报告" kind="text" onPress={() => void copyDiag()} busy={busy} />
+      {health ? (
+        <View style={{ backgroundColor: t.surface, borderRadius: 12, padding: 14, gap: 6 }}>
+          <Text style={{ color: t.text, fontSize: 14, fontWeight: '600' }}>
+            {health.status === 'ok' ? '同步状态正常' : health.status === 'warn' ? '发现待处理项' : '发现同步异常'}
+          </Text>
+          <Text style={{ color: t.sub, fontSize: 13 }}>seq={health.localSeq} · snap={health.localSnapSeq} · 待传={health.pendingOutbox}</Text>
+          {health.issues.map((item, i) => (
+            <Text key={i} style={{ color: t.danger, fontSize: 13 }}>{item}</Text>
+          ))}
+          {health.devices.map((d) => (
+            <Text key={d.id} style={{ color: t.body, fontSize: 13 }}>
+              {d.name}：游标 {d.localCursor} / 云端 {d.cloudSeq}{d.hasGap ? '（有缺段）' : ''}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       <Button title="停用同步" kind="danger" onPress={stop} />
     </ScrollView>
   )

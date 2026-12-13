@@ -170,6 +170,17 @@ export class TextIndex {
   search(q: string, limit = 2000): { hash: string; page: number; text: string }[] {
     return this.db.prepare('SELECT hash, page, text FROM pages WHERE text LIKE ? ESCAPE \'\\\' LIMIT ?').all(likePattern(q), limit) as { hash: string; page: number; text: string }[]
   }
+
+  /** 取某个 PDF 已建索引的全部页文字，按页码顺序返回（单篇 AI 问答用） */
+  pagesFor(hash: string): { page: number; text: string }[] {
+    return this.db.prepare('SELECT page, text FROM pages WHERE hash = ? ORDER BY page').all(hash) as { page: number; text: string }[]
+  }
+
+  /** 已建好全文索引的 PDF 数量 */
+  indexedCount(): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM files').get() as { n: number } | undefined
+    return Number(row?.n ?? 0)
+  }
 }
 
 /** 把正文、批注、笔记的命中按论文合起来 */

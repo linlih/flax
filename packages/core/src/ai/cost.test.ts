@@ -12,6 +12,18 @@ test('a half-written marker at the end of a stream is hidden', () => {
   expect(splitCitations('结论成立⟦4|Quotes wi')).toEqual([{ kind: 'text', text: '结论成立' }])
 })
 
+test('cross-paper citations preserve paperId alongside page and quote', () => {
+  const s = '见论文⟦paper-1#2|First claim⟧与⟦paper-2#7|Second claim⟧。'
+  expect(splitCitations(s)).toEqual([
+    { kind: 'text', text: '见论文' },
+    { kind: 'cite', paperId: 'paper-1', page: 2, quote: 'First claim', n: 1 },
+    { kind: 'text', text: '与' },
+    { kind: 'cite', paperId: 'paper-2', page: 7, quote: 'Second claim', n: 2 },
+    { kind: 'text', text: '。' }
+  ])
+  expect(stripCitations(s)).toBe('见论文与。')
+})
+
 test('marker text cannot break the format', () => {
   expect(citeMarker(2, 'a | b ⟧ c')).toBe('⟦2|a b c⟧')
 })

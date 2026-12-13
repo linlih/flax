@@ -11,6 +11,7 @@ import { SyncError, type Backend } from './backend'
 import { Hlc } from './hlc'
 import type { SyncRecord } from './record'
 import type { Outgoing, SyncStore } from './store'
+import type { SyncDeviceHealth, SyncHealthReport } from '../diagnostics'
 
 export interface LibraryInfo {
   format: 1
@@ -41,6 +42,8 @@ export interface EngineOptions {
   segmentSize?: number
   /** 本机拉取并应用了远端记录时立即回调（即使后续设备拉取报错，已落盘的部分也能刷新界面） */
   onApplied?: () => void
+  /** 脱敏运行日志回调（记录同步进度、游标和异常，不记正文与密钥） */
+  onLog?: (entry: { level: 'info' | 'warn' | 'error'; msg: string; data?: Record<string, unknown> }) => void
   now?: () => number
 }
 
@@ -168,7 +171,111 @@ export class SyncEngine {
     for (const s of stores) s.collect(this.hlc)
     const sent = await this.push()
     state.set(K.hlc, this.hlc.last())
+    if (received || sent) {
+      this.o.onLog?.({ level: 'info', msg: 'sync.done', data: { received, sent, seq: Number(state.get(K.seq) ?? 0) } })
+    }
     return { received, sent }
+  }
+
+  /** 无损重对账：清掉本地远端游标后重新全量校验并合并（不清空本地数据，也不改本机设备身份） */
+  async reconcile(): Promise<SyncResult> {
+    this.o.onLog?.({ level: 'warn', msg: 'sync.reconcile.start' })
+    this.o.state.set(K.cursors, null)
+    return this.sync()
+  }
+
+  /** 同步健康检查：比对云端设备、快照与本地游标，排查遗漏或缺段 */
+  async inspect(): Promise<SyncHealthReport> {
+    const { backend, state, stores } = this.o
+    const checkedAt = new Date(this.o.now?.() ?? Date.now()).toISOString()
+    const issues: string[] = []
+    const writer = this.writer()
+    const localSeq = Number(state.get(K.seq) ?? 0)
+    const localSnapSeq = Number(state.get(K.snapSeq) ?? 0)
+    const pendingOutbox = stores.reduce((n, s) => n + s.pending().length, 0)
+    const info = await readLibraryInfo(backend)
+    if (!info) {
+      return {
+        checkedAt,
+        status: 'error',
+        libraryId: state.get(K.library),
+        encrypted: !!this.o.key,
+        writer,
+        localSeq,
+        localSnapSeq,
+        pendingOutbox,
+        devices: [],
+        issues: ['云端缺少 flax.json，同步目录尚未初始化或已被移除。']
+      }
+    }
+
+    const bound = state.get(K.library)
+    if (bound && bound !== info.id) issues.push('本地记录的 sync.library 与云端 flax.json 不一致。')
+    if (!!info.enc !== !!this.o.key) issues.push('本地加密密钥状态与云端 flax.json 不匹配。')
+
+    const logDirs = ((await backend.list('log/')) ?? []).filter((n) => n.endsWith('/')).map((n) => n.slice(0, -1))
+    const snaps = new Map<string, number>()
+    for (const name of (await backend.list('snap/')) ?? []) {
+      const m = /^(.+)-(\d+)\.flx$/.exec(name)
+      if (m) snaps.set(m[1]!, Math.max(snaps.get(m[1]!) ?? 0, Number(m[2])))
+    }
+    const metaById = new Map<string, { name: string; platform: string; at: string; seq?: number }>()
+    for (const d of await this.devices()) metaById.set(d.id, d)
+
+    const allIds = new Set([...logDirs, ...snaps.keys(), ...metaById.keys()])
+    allIds.delete(writer)
+
+    const cursors = this.cursors()
+    const devices: SyncDeviceHealth[] = []
+    for (const id of allIds) {
+      const seqs = ((await backend.list(`log/${id}/`)) ?? [])
+        .map((n) => /^(\d+)\.flx$/.exec(n)?.[1])
+        .filter((x): x is string => !!x)
+        .map(Number)
+        .sort((a, b) => a - b)
+      const cloudSnapSeq = snaps.get(id) ?? 0
+      const cloudSeq = Math.max(cloudSnapSeq, seqs[seqs.length - 1] ?? 0)
+      const localCursor = cursors[id] ?? 0
+      const behindSegments = Math.max(0, cloudSeq - localCursor)
+      const firstMissing = seqs.find((s) => s > localCursor)
+      const hasGap = firstMissing !== undefined && firstMissing > localCursor + 1 && cloudSnapSeq < firstMissing
+      if (hasGap) issues.push(`设备 ${metaById.get(id)?.name ?? id} 云端日志存在断档（缺早期段且无足够快照覆盖）。`)
+      if (behindSegments > 0) issues.push(`还有 ${behindSegments} 段来自 ${metaById.get(id)?.name ?? id} 的变更未拉取。`)
+      const meta = metaById.get(id)
+      devices.push({
+        id,
+        name: meta?.name ?? id,
+        platform: meta?.platform ?? 'unknown',
+        ...(meta?.at ? { lastSyncAt: meta.at } : {}),
+        cloudSeq,
+        cloudSnapSeq,
+        localCursor,
+        behindSegments,
+        hasGap
+      })
+    }
+
+    if (localSeq - localSnapSeq >= (this.o.snapshotEvery ?? 50)) {
+      issues.push(`本机已累计 ${localSeq - localSnapSeq} 段未压成快照，建议执行一次同步完成清理。`)
+    }
+    const status: SyncHealthReport['status'] = issues.some((x) => x.includes('断档') || x.includes('不一致') || x.includes('不匹配'))
+      ? 'error'
+      : issues.length
+        ? 'warn'
+        : 'ok'
+    this.o.onLog?.({ level: status === 'ok' ? 'info' : 'warn', msg: 'sync.inspect', data: { status, issuesCount: issues.length, pendingOutbox, devices: devices.length } })
+    return {
+      checkedAt,
+      status,
+      libraryId: info.id,
+      encrypted: !!info.enc,
+      writer,
+      localSeq,
+      localSnapSeq,
+      pendingOutbox,
+      devices,
+      issues
+    }
   }
 
   private cursors(): Record<string, number> {
@@ -332,6 +439,7 @@ export class SyncEngine {
       if (n <= seq) await backend.del(`log/${deviceId}/${name}`)
     }
     state.set(K.snapSeq, String(seq))
+    this.o.onLog?.({ level: 'info', msg: 'sync.snapshot.saved', data: { seq, records: snap.records.length } })
   }
 
   // —— PDF ——

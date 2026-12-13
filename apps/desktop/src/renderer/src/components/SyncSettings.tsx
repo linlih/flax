@@ -2,7 +2,7 @@
 // 两步：先填连接信息并检查那里是不是已经有 Flax 的同步库；有就输入当时的同步密码加入（修改原库配置时沿用已保存密钥），没有就新建并设同步密码。
 import { useEffect, useState } from 'react'
 import { plainHttp, PLAIN_HTTP_HINT } from '@flax/core'
-import type { SyncConnect, SyncStatus } from '../../../shared/api'
+import type { SyncConnect, SyncHealthReport, SyncStatus } from '../../../shared/api'
 import { api } from '../lib/library'
 import { isWeb, KEYCHAIN } from '../lib/platform'
 import { Icon, Spinner } from './Icon'
@@ -39,6 +39,8 @@ export function SyncSettings() {
   const [setting, setSetting] = useState(false)
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [health, setHealth] = useState<SyncHealthReport | null>(null)
   const [error, setError] = useState('')
   const [, setNow] = useState(0)
   useEffect(() => {
@@ -58,6 +60,31 @@ export function SyncSettings() {
     setBusy(true)
     try {
       await api.sync.syncNow()
+    } catch (e) {
+      setError(errText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inspect = async () => {
+    setError('')
+    setChecking(true)
+    try {
+      setHealth(await api.sync.inspect())
+    } catch (e) {
+      setError(errText(e))
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const reconcile = async () => {
+    setError('')
+    setBusy(true)
+    try {
+      await api.sync.reconcile()
+      setHealth(await api.sync.inspect().catch(() => null))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -96,9 +123,34 @@ export function SyncSettings() {
                   <small role="status">{error ? <span className="ai-error">{error}</span> : line()}</small>
                 </span>
                 <button type="button" className="btn btn-s" disabled={busy || st.state === 'syncing'} onClick={() => void now()}>立即同步</button>
+                <button type="button" className="btn btn-s" disabled={checking || busy} onClick={() => void inspect()}>{checking ? <Spinner /> : '检查状态'}</button>
+                <button type="button" className="btn btn-s" disabled={busy || st.state === 'syncing'} onClick={() => void reconcile()} title="清掉本地远端游标后重新比对并拉取缺失记录（不删任何本地数据）">重新校验</button>
                 <button type="button" className="btn btn-s" onClick={() => { setError(''); setEditing(true) }}>修改…</button>
-                <button type="button" className="btn btn-s" onClick={() => { setError(''); setEditing(false); void api.sync.disconnect() }}>停用</button>
+                <button type="button" className="btn btn-s" onClick={() => { setError(''); setEditing(false); setHealth(null); void api.sync.disconnect() }}>停用</button>
               </div>
+              {health && (
+                <div className="settings-row sync-health">
+                  <div className="sync-health-head">
+                    <b>{health.status === 'ok' ? '同步健康' : health.status === 'warn' ? '存在待处理项' : '发现同步异常'}</b>
+                    <span className="hint">seq={health.localSeq} · snap={health.localSnapSeq} · 待传={health.pendingOutbox}</span>
+                  </div>
+                  {health.issues.length > 0 && (
+                    <ul className="sync-health-issues">
+                      {health.issues.map((item, i) => <li key={i}>{item}</li>)}
+                    </ul>
+                  )}
+                  {health.devices.length > 0 && (
+                    <div className="sync-health-devs">
+                      {health.devices.map((d) => (
+                        <div key={d.id} className="sync-health-dev">
+                          <span>{d.name} ({d.platform})</span>
+                          <span className="hint">游标 {d.localCursor} / 云端 {d.cloudSeq}{d.cloudSnapSeq ? ` (快照 ${d.cloudSnapSeq})` : ''}{d.hasGap ? ' · 有缺段' : ''}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="settings-row sync-details">
                 <dl className="sync-kv">
                   {st.config.kind === 'folder' ? (
@@ -166,6 +218,8 @@ function SyncForm({ canEncrypt, initial, onDone }: { canEncrypt: boolean; initia
   const [pw1, setPw1] = useState('')
   const [pw2, setPw2] = useState('')
   const [busy, setBusy] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [health, setHealth] = useState<SyncHealthReport | null>(null)
   const [error, setError] = useState('')
 
   const conn = (): SyncConnect => {

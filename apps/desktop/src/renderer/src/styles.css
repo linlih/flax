@@ -779,6 +779,17 @@ kbd { font-family: inherit; font-size: 12px; color: var(--text-2); white-space: 
 .sync-kv-row dd { margin: 0; color: var(--text); min-width: 0; }
 .sync-saved { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
 .sync-saved svg { color: var(--ok-text); }
+.sync-health { flex-direction: column; align-items: stretch; gap: 8px; background: var(--tray); }
+.sync-health-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sync-health-issues { margin: 0; padding-left: 18px; color: var(--error-text); font-size: 13px; line-height: 1.5; }
+.sync-health-devs { display: flex; flex-direction: column; gap: 4px; }
+.sync-health-dev { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+
+.library-ai-wrap { flex: 1; min-height: 0; max-width: 860px; width: 100%; display: flex; flex-direction: column; padding: 12px 16px; }
+.ai-starters { display: flex; flex-direction: column; gap: 8px; padding: 8px 4px; }
+.ai-starters .hint { margin: 0; line-height: 1.55; }
+.ai-starter { align-self: flex-start; padding: 7px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text-body); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.ai-starter:hover { border-color: var(--accent-top); color: var(--text); background: var(--hover); }
 
 /* —— 全文搜索：命中的论文行下面列出在哪一页、哪条批注里找到 —— */
 .td.has-hits { height: auto; min-height: 60px; padding-top: 10px; padding-bottom: 10px; align-items: start; }

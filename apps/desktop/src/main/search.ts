@@ -40,6 +40,10 @@ export function createSearch(d: SearchDeps) {
       index.prune(keep)
     },
 
+    pagesFor: (hash: string) => index.pagesFor(hash),
+    searchPages: (q: string, limit?: number) => index.search(q, limit),
+    indexedCount: () => index.indexedCount(),
+
     query(raw: string): TextSearchResult {
       const query = normalizeQuery(raw)
       if (!searchable(query)) return { query, papers: [], notes: [], pending: 0 }

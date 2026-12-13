@@ -103,7 +103,15 @@ const sync: SyncApi = {
   pickFolder: () => ipcRenderer.invoke('sync:pickFolder'),
   disconnect: () => ipcRenderer.invoke('sync:disconnect'),
   syncNow: () => ipcRenderer.invoke('sync:syncNow'),
+  inspect: () => ipcRenderer.invoke('sync:inspect'),
+  reconcile: () => ipcRenderer.invoke('sync:reconcile'),
   onStatus: listen('sync:status')
+}
+
+const diagnostics: PaperApi['diagnostics'] = {
+  summary: () => ipcRenderer.invoke('diagnostics:summary'),
+  exportReport: () => ipcRenderer.invoke('diagnostics:export'),
+  runAutoBackup: () => ipcRenderer.invoke('diagnostics:backup')
 }
 
 const api: PaperApi = {
@@ -117,6 +125,7 @@ const api: PaperApi = {
   backup: () => ipcRenderer.invoke('app:backup'),
   moveData: () => ipcRenderer.invoke('app:moveData'),
   restore: () => ipcRenderer.invoke('app:restore'),
+  diagnostics,
   library,
   notes,
   search,

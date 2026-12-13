@@ -4,8 +4,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cp, mkdir, rename, rm } from 'node:fs/promises'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, protocol, safeStorage, shell, type MenuItemConstructorOptions } from 'electron'
-import { IDENTIFY_IMAGES_MAX, IDENTIFY_TEXT_MAX, Library, LibraryTooNewError, resetDeviceIdentity, TAG_COLORS, toBibTeX, toRIS, type AnnotationPatch, type NewAnnotation, type PageImage, type PaperMeta, type PaperPatch, type ReadingPosition, type TagColor } from '@flax/core'
+import { auditLibraryFiles, DiagnosticLog, formatDiagnosticReport, IDENTIFY_IMAGES_MAX, IDENTIFY_TEXT_MAX, Library, LibraryTooNewError, resetDeviceIdentity, TAG_COLORS, toBibTeX, toRIS, type AnnotationPatch, type NewAnnotation, type PageImage, type PaperMeta, type PaperPatch, type ReadingPosition, type TagColor } from '@flax/core'
 import type { ImportNotice, LibrarySnapshot, MenuCommand, SyncConnect } from '../shared/api'
+import { createAiContextProvider } from './aiContext'
+import { AutoBackupManager, createFileLogSink } from './reliability'
 import { Importer } from './importer'
 import { createNet } from './net'
 import { createHandler, SCHEME, SCHEME_PRIVILEGES } from './protocol'
@@ -129,6 +131,7 @@ function overlay(): { color: string; symbolColor: string; height: number } {
 const keychainAvailable = (): boolean => process.platform !== 'linux' || safeStorage.isEncryptionAvailable()
 
 let crypt: Crypt | null = null
+let diagLog: DiagnosticLog | null = null
 /** 加密 API Key 和同步密码。Windows、Linux 用系统的（safeStorage）；macOS 用存在本机的密钥，
  *  不然每次更新都要输电脑密码（为什么见 localCrypt.ts），以前用钥匙串加密的读到时换过来 */
 function secrets(): Crypt {
@@ -178,6 +181,9 @@ function createWindow(): void {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.webContents.on('render-process-gone', (_e, details) => {
+    diagLog?.error('app', 'renderer process gone', { reason: details.reason, exitCode: details.exitCode })
+  })
   if (process.env['ELECTRON_RENDERER_URL']) {
     void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
@@ -186,9 +192,17 @@ function createWindow(): void {
 }
 
 function setup(): void {
+  const log = (diagLog ??= new DiagnosticLog({ sink: createFileLogSink(join(app.getPath('userData'), 'logs')) }))
   const db = new DatabaseSync(join(dataDir, 'library.sqlite'))
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
   const library = new Library(db)
+  const autoBackup = new AutoBackupManager({
+    db,
+    dataDir,
+    backupRoot: join(app.getPath('userData'), 'auto-backups'),
+    log
+  })
+  setTimeout(() => void autoBackup.maybeRun().catch(() => {}), 15_000).unref()
   const store = new FileStore(dataDir)
   const send = (channel: string, payload?: unknown) => win?.webContents.send(channel, payload)
   const importer = new Importer({
@@ -529,6 +543,7 @@ function setup(): void {
     crypt: secrets(),
     fetch: (url, init) => net.fetch(url, init as RequestInit),
     onStatus: (st) => send('sync:status', st),
+    onLog: (e) => log.record(e.level, 'sync', e.msg, e.data),
     onReceived: () => {
       // 别的设备永久删除了论文：这台上那些 PDF 也清掉
       void cleanFiles()
@@ -555,6 +570,8 @@ function setup(): void {
   handle('sync:connect', (c, pw) => syncSvc.connect(conn(c), pw === null ? null : pw === undefined ? undefined : str(pw, 'password')))
   handle('sync:disconnect', () => syncSvc.disconnect())
   handle('sync:syncNow', () => syncSvc.syncNow())
+  handle('sync:inspect', () => syncSvc.inspect())
+  handle('sync:reconcile', () => syncSvc.reconcile())
   handle('sync:pickFolder', async () => {
     if (!win) return null
     const r = await dialog.showOpenDialog(win, { title: '选择同步文件夹', message: '比如 Dropbox、OneDrive 或 iCloud 云盘里的一个文件夹。Flax 会在里面建一个 Flax 文件夹。', buttonLabel: '用这个文件夹', properties: ['openDirectory', 'createDirectory'] })
@@ -581,6 +598,50 @@ function setup(): void {
   handle('search:pending', () => search.pending())
   handle('search:put', (hash, pages) => search.put(str(hash, 'hash'), pages))
   handle('search:query', (q) => search.query(str(q, 'query')))
+  handle('diagnostics:summary', () => ({
+    fileAudit: auditLibraryFiles(library, (h) => existsSync(store.pathFor(h))),
+    autoBackup: autoBackup.latest(),
+    recentLogs: log.recent(80)
+  }))
+  handle('diagnostics:backup', () => autoBackup.runNow())
+  handle('diagnostics:export', async () => {
+    const fileAudit = auditLibraryFiles(library, (h) => existsSync(store.pathFor(h)))
+    const syncSt = syncSvc.get()
+    const health = syncSvc.enabled ? await syncSvc.inspect().catch(() => null) : null
+    const counts = Object.values(library.annotationCounts()).reduce((a, b) => a + b, 0)
+    const text = formatDiagnosticReport({
+      version: app.getVersion(),
+      platform: `${process.platform} (${process.arch})`,
+      dataDir,
+      library: {
+        papers: library.listPapers().length,
+        trash: library.listTrash().length,
+        folders: library.listFolders().length,
+        annotations: counts,
+        indexedFiles: search.indexedCount()
+      },
+      sync: {
+        state: syncSt.state,
+        encrypted: syncSt.encrypted,
+        ...(syncSt.lastSync ? { lastSync: syncSt.lastSync } : {}),
+        ...(syncSt.error ? { error: syncSt.error } : {}),
+        ...(syncSt.config ? { kind: syncSt.config.kind, endpoint: syncSt.config.kind === 'webdav' ? syncSt.config.url : syncSt.config.path } : {})
+      },
+      health,
+      fileAudit,
+      autoBackup: autoBackup.latest(),
+      logs: log.recent(200)
+    })
+    if (!win) return { savedPath: null, text }
+    const pick = await dialog.showSaveDialog(win, {
+      title: '导出诊断报告',
+      defaultPath: `flax-diagnostics-${new Date().toISOString().slice(0, 10)}.md`,
+      filters: [{ name: 'Markdown / 文本', extensions: ['md', 'txt'] }]
+    })
+    if (pick.canceled || !pick.filePath) return { savedPath: null, text }
+    writeFileSync(pick.filePath, text, 'utf8')
+    return { savedPath: pick.filePath, text }
+  })
   app.on('before-quit', () => searchDb.close())
 
   handle('notes:list', () => notes.list())
@@ -624,6 +685,7 @@ function setup(): void {
     apple,
     conversations,
     settings: new AiSettings(aiDir, secrets()),
+    contextFor: createAiContextProvider({ library, searchDb: search, notes }),
     emit: (e) => send('ai:event', e),
     onStatus: (st) => send('ai:status', st),
     fetch: (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init)
@@ -855,6 +917,13 @@ function setMenu(): void {
 
 app.whenReady().then(async () => {
   if (secondInstance) return
+  diagLog ??= new DiagnosticLog({ sink: createFileLogSink(join(app.getPath('userData'), 'logs')) })
+  process.on('uncaughtException', (err) => {
+    diagLog?.error('app', 'uncaughtException', { error: err.stack ?? err.message })
+  })
+  process.on('unhandledRejection', (reason) => {
+    diagLog?.error('app', 'unhandledRejection', { error: reason instanceof Error ? (reason.stack ?? reason.message) : String(reason) })
+  })
   if (!moveLegacyData() || !(await findDataDir())) return app.quit()
   mkdirSync(dataDir, { recursive: true })
   appearance = createAppearance(dataDir, () => setMenu())

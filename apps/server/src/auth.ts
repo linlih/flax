@@ -109,3 +109,42 @@ export function createAuth(opts: {
     }
   }
 }
+
+export interface LoginRateLimiter {
+  check(ip: string): { ok: true } | { ok: false; retryAfterSec: number }
+  fail(ip: string): void
+  reset(ip: string): void
+}
+
+/** 按 IP 限制 /api/login 连续失败次数，防公网口令爆破 */
+export function createLoginRateLimiter(opts: { maxAttempts?: number; windowMs?: number; lockMs?: number; now?: () => number } = {}): LoginRateLimiter {
+  const maxAttempts = opts.maxAttempts ?? 10
+  const windowMs = opts.windowMs ?? 15 * 60_000
+  const lockMs = opts.lockMs ?? 15 * 60_000
+  const now = opts.now ?? Date.now
+  const state = new Map<string, { fails: number; firstAt: number; lockedUntil: number }>()
+
+  return {
+    check(ip) {
+      const t = now()
+      const rec = state.get(ip)
+      if (!rec) return { ok: true }
+      if (rec.lockedUntil > t) {
+        return { ok: false, retryAfterSec: Math.max(1, Math.ceil((rec.lockedUntil - t) / 1000)) }
+      }
+      if (t - rec.firstAt > windowMs) state.delete(ip)
+      return { ok: true }
+    },
+    fail(ip) {
+      const t = now()
+      const prev = state.get(ip)
+      const rec = !prev || t - prev.firstAt > windowMs ? { fails: 0, firstAt: t, lockedUntil: 0 } : prev
+      rec.fails++
+      if (rec.fails >= maxAttempts) rec.lockedUntil = t + lockMs
+      state.set(ip, rec)
+    },
+    reset(ip) {
+      state.delete(ip)
+    }
+  }
+}

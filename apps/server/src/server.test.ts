@@ -307,4 +307,47 @@ describe('Flax HTTP server', () => {
     await lb.remove(hash)
     expect(await lb.has(hash)).toBe(false)
   })
+
+  it('rate-limits repeated /api/login failures and exposes diagnostics RPCs', async () => {
+    const srv = createFlaxServer(baseConfig({ password: 'correct-passphrase' }))
+    servers.push(srv)
+    const { url } = await srv.listen()
+
+    for (let i = 0; i < 10; i++) {
+      const r = await fetch(`${url}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'wrong' })
+      })
+      expect(r.status).toBe(401)
+    }
+
+    const blocked = await fetch(`${url}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'correct-passphrase' })
+    })
+    expect(blocked.status).toBe(429)
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
+
+    // 换一个 X-Forwarded-For IP 验证正确登录后能调诊断与自动轻备份 RPC
+    const ok = await fetch(`${url}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.0.0.42' },
+      body: JSON.stringify({ password: 'correct-passphrase' })
+    })
+    expect(ok.status).toBe(200)
+    const cookie = ok.headers.get('set-cookie')!.split(';')[0]!
+
+    const backup = await rpc<{ count: number }>(url, 'diagnostics.backup', [], cookie)
+    expect(backup.count).toBe(1)
+
+    const summary = await rpc<{ autoBackup: { count: number } | null; recentLogs: { msg: string }[] }>(url, 'diagnostics.summary', [], cookie)
+    expect(summary.autoBackup?.count).toBe(1)
+    expect(summary.recentLogs.some((e) => e.msg === 'login.rate_limited')).toBe(true)
+
+    const exported = await rpc<{ text: string }>(url, 'diagnostics.export', [], cookie)
+    expect(exported.text).toContain('# Flax 诊断报告')
+    expect(exported.text).not.toContain('correct-passphrase')
+  })
 })

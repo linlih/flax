@@ -37,10 +37,13 @@ export interface WebDavOptions {
   /** 每个请求的超时（毫秒） */
   timeoutMs?: number
   timeout?: (ms: number) => unknown
+  /** 遇到 429 / 503 限流或服务繁忙时的退避重试间隔（毫秒），测试时可传 [] 或 [0] */
+  retryDelays?: number[]
 }
 
 declare const TextEncoder: { new (): { encode(s: string): Uint8Array } }
 declare const URL: { new (url: string, base?: string): { pathname: string } }
+declare function setTimeout(fn: () => void, ms: number): unknown
 
 function basic(user: string, pass: string): string {
   const b = new TextEncoder().encode(`${user}:${pass}`)
@@ -73,7 +76,10 @@ export function webdav(o: WebDavOptions): Backend {
   /** 下载 PDF 时不知道多大，给足 20 分钟 */
   const FILE_GET_MS = 20 * 60_000
 
-  const req = async (method: string, path: string, extra: { headers?: Record<string, string>; body?: Uint8Array; timeoutMs?: number } = {}) => {
+  const delays = o.retryDelays ?? [600, 1800]
+  const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+  const reqOnce = async (method: string, path: string, extra: { headers?: Record<string, string>; body?: Uint8Array; timeoutMs?: number }) => {
     let r: Awaited<ReturnType<HttpFetch>>
     try {
       r = await o.fetch(path.startsWith(root) ? path : base + encodePath(path), {
@@ -90,6 +96,19 @@ export function webdav(o: WebDavOptions): Backend {
     if (r.status === 429 || r.status === 503) throw new SyncError('rate_limited', '同步服务器说请求太频繁了，稍后会自动再试。')
     if (r.status === 507) throw new SyncError('space', '同步服务器的空间满了。')
     return r
+  }
+
+  const req = async (method: string, path: string, extra: { headers?: Record<string, string>; body?: Uint8Array; timeoutMs?: number } = {}) => {
+    for (let i = 0; ; i++) {
+      try {
+        return await reqOnce(method, path, extra)
+      } catch (e) {
+        const retryable = e instanceof SyncError && e.code === 'rate_limited'
+        if (!retryable || i >= delays.length) throw e
+        const wait = delays[i]! + (delays[i]! > 0 ? Math.floor(Math.random() * 200) : 0)
+        await sleep(wait)
+      }
+    }
   }
   /**
    * 读的东西不存在。坚果云在上级文件夹不存在时回 409 而不是 404（比如第一次同步，还没有 Flax 文件夹），

@@ -7,13 +7,13 @@ interface Props {
   text: string
   /** 还在生成：最后加一个闪烁的光标 */
   streaming?: boolean
-  onCite?: (page: number, quote: string) => void
+  onCite?: (page: number, quote: string, paperId?: string) => void
 }
 
 export function AiText({ text, streaming, onCite }: Props) {
   // 编号在整段回答里统一，同一句原文只编一个号
   const numbers = new Map<string, number>()
-  for (const s of splitCitations(text)) if (s.kind === 'cite') numbers.set(`${s.page}|${s.quote}`, s.n)
+  for (const s of splitCitations(text)) if (s.kind === 'cite') numbers.set(`${s.paperId ?? ''}|${s.page}|${s.quote}`, s.n)
 
   const blocks = toBlocks(stripOpenMarker(text))
   return (
@@ -75,26 +75,27 @@ function toBlocks(text: string): Block[] {
   return out
 }
 
-function inline(text: string, numbers: Map<string, number>, onCite?: (page: number, quote: string) => void): ReactNode[] {
+function inline(text: string, numbers: Map<string, number>, onCite?: (page: number, quote: string, paperId?: string) => void): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /⟦\s*(\d+)\s*\|([^⟧]*)⟧|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*\s][^*]*)\*/g
+  const re = /⟦\s*(?:([A-Za-z0-9_-]+)#)?(\d+)\s*\|([^⟧]*)⟧|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*\s][^*]*)\*/g
   let last = 0
   let k = 0
   for (const m of text.matchAll(re)) {
     const i = m.index ?? 0
     if (i > last) out.push(<Fragment key={k++}>{text.slice(last, i)}</Fragment>)
-    if (m[1]) {
-      const page = Number(m[1])
-      const quote = (m[2] ?? '').trim()
-      const n = numbers.get(`${page}|${quote}`) ?? 0
+    if (m[2]) {
+      const paperId = m[1] || undefined
+      const page = Number(m[2])
+      const quote = (m[3] ?? '').trim()
+      const n = numbers.get(`${paperId ?? ''}|${page}|${quote}`) ?? 0
       out.push(
-        <button key={k++} type="button" className="ai-cite" title={`第 ${page} 页：${quote}`} aria-label={`原文 ${n}，第 ${page} 页`} onClick={() => onCite?.(page, quote)}>
+        <button key={k++} type="button" className="ai-cite" title={`第 ${page} 页：${quote}`} aria-label={`原文 ${n}，第 ${page} 页`} onClick={() => onCite?.(page, quote, paperId)}>
           {n}
         </button>
       )
-    } else if (m[3]) out.push(<strong key={k++}>{m[3]}</strong>)
-    else if (m[4]) out.push(<code key={k++}>{m[4]}</code>)
-    else if (m[5]) out.push(<em key={k++}>{m[5]}</em>)
+    } else if (m[4]) out.push(<strong key={k++}>{m[4]}</strong>)
+    else if (m[5]) out.push(<code key={k++}>{m[5]}</code>)
+    else if (m[6]) out.push(<em key={k++}>{m[6]}</em>)
     last = i + m[0].length
   }
   if (last < text.length) out.push(<Fragment key={k++}>{text.slice(last)}</Fragment>)
