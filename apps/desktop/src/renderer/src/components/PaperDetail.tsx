@@ -6,7 +6,7 @@ import { Icon, Spinner } from './Icon'
 import { useAiStatus } from '../lib/ai'
 import { identifyWithAi } from '../lib/identify'
 import { api } from '../lib/library'
-import { addedLabel, authorLine, MATCH_HINT, sizeLabel, SOURCE_LABEL, STATUS_LABEL } from '../lib/format'
+import { addedLabel, authorLine, MATCH_HINT, showMatchHint, sizeLabel, SOURCE_LABEL, STATUS_LABEL } from '../lib/format'
 import { progress, STATUSES } from '../lib/status'
 import { composing, FILES_APP, isWeb, TRASH } from '../lib/platform'
 import { renameTag, TAG_COLOR_LABEL, tagColorMap } from '../lib/tags'
@@ -31,8 +31,8 @@ export function PaperDetail({ paper: p, folders, allTags, busy, downloading, onC
   const titleRef = useRef<HTMLTextAreaElement>(null)
   const hasIds = Boolean(p.identifiers.arxiv || p.identifiers.doi || p.identifiers.isbn)
   const byline = [authorLine(p), p.year].filter(Boolean).join(' · ')
-  // 信息平时只看不改：收着，点"编辑"才展开成表单。识别不完整、需要手动填的时候直接展开
-  const [editing, setEditing] = useState(p.needsMatch)
+  // 信息平时只看不改：收着，点"编辑"才展开成表单。有编号但匹配失败时直接展开，方便修正编号或标题
+  const [editing, setEditing] = useState(showMatchHint(p))
   const facts = ([['发表', p.venue], ['DOI', p.identifiers.doi], ['arXiv', p.identifiers.arxiv], ['ISBN', p.identifiers.isbn]] as [string, string | undefined][]).filter((f): f is [string, string] => !!f[1])
 
   return (
@@ -62,7 +62,7 @@ export function PaperDetail({ paper: p, folders, allTags, busy, downloading, onC
           {p.readingStatus === 'reading' && <ProgressLine paper={p} />}
         </div>
 
-        {(p.needsMatch || busy) && <MatchCard paper={p} busy={busy} onManual={() => { setEditing(true); requestAnimationFrame(() => titleRef.current?.focus()) }} />}
+        {(showMatchHint(p) || busy) && <MatchCard paper={p} busy={busy} onManual={() => { setEditing(true); requestAnimationFrame(() => titleRef.current?.focus()) }} />}
 
         <div className="card fields">
           <FolderPicker folders={folders} selected={p.folderIds} onChange={(folderIds) => update({ folderIds })} />
@@ -90,10 +90,11 @@ export function PaperDetail({ paper: p, folders, allTags, busy, downloading, onC
             <button type="button" className="btn btn-s" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>{editing ? '收起' : '编辑'}</button>
           </div>
           {!editing ? (
-            <dl className="card insp-facts">
-              {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={k !== '发表' ? 'mono' : undefined}>{v}</dd></div>)}
-              {facts.length === 0 && <div><dd className="hint">还没有发表信息和编号。点"编辑"可以自己填。</dd></div>}
-            </dl>
+            facts.length > 0 ? (
+              <dl className="card insp-facts">
+                {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={k !== '发表' ? 'mono' : undefined}>{v}</dd></div>)}
+              </dl>
+            ) : null
           ) : (
           <div className="card fields">
             <Field label="标题" value={p.title} multiline inputRef={titleRef} onCommit={(v) => v && update({ title: v })} />

@@ -10,6 +10,12 @@ export const MATCH_HINT: Record<MatchIssue, string> = {
   not_found: '编号没有查到对应的信息'
 }
 
+/** PDF 没有 DOI / arXiv / ISBN 属于正常情况，不主动提示异常；有编号但联网失败或未查到时才提示匹配 */
+export function showMatchHint(p: Pick<Paper, 'needsMatch' | 'matchIssue' | 'identifiers'>): boolean {
+  if (!p.needsMatch || p.matchIssue === 'no_id') return false
+  return Boolean(p.matchIssue || p.identifiers.doi || p.identifiers.arxiv || p.identifiers.isbn)
+}
+
 /** 常见会议的全名 → 大家平时说的简称 */
 const VENUE_SHORT: [RegExp, string][] = [
   [/neural information processing systems/i, 'NeurIPS'],

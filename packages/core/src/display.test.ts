@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shortVenue } from './display'
+import { shortVenue, showMatchHint } from './display'
 
 describe('shortVenue', () => {
   it('uses the acronym in brackets', () => {
@@ -21,5 +21,18 @@ describe('shortVenue', () => {
     expect(shortVenue('arXiv')).toBe('arXiv')
     expect(shortVenue('Frontiers of Computer Science, Volume 20, Issue 12, Article 2012627 (2026)')).toBe('Frontiers of Computer Science, Volume 20, Issue 12, Article 2012627 (2026)')
     expect(shortVenue('Journal of Machine Learning Research - JMLR')).toBe('JMLR')
+  })
+})
+
+describe('showMatchHint', () => {
+  it('does not flag PDFs that simply lack a DOI, arXiv ID, or ISBN', () => {
+    expect(showMatchHint({ needsMatch: true, matchIssue: 'no_id', identifiers: {} })).toBe(false)
+    expect(showMatchHint({ needsMatch: true, identifiers: {} })).toBe(false)
+  })
+  it('flags papers that had an identifier lookup failure or miss', () => {
+    expect(showMatchHint({ needsMatch: true, matchIssue: 'lookup_failed', identifiers: { doi: '10.1/x' } })).toBe(true)
+    expect(showMatchHint({ needsMatch: true, matchIssue: 'not_found', identifiers: { arxiv: '2401.00001' } })).toBe(true)
+    expect(showMatchHint({ needsMatch: true, identifiers: { doi: '10.1/x' } })).toBe(true)
+    expect(showMatchHint({ needsMatch: false, matchIssue: 'lookup_failed', identifiers: { doi: '10.1/x' } })).toBe(false)
   })
 })

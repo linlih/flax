@@ -6,7 +6,7 @@ import type { NoteSummary } from '../../../shared/api'
 import { onIndexed } from '../lib/textIndexer'
 import { Icon, Spinner } from './Icon'
 import { PAPER_DRAG_TYPE } from './Sidebar'
-import { addedLabel, authorLine, MATCH_HINT, STATUS_LABEL } from '../lib/format'
+import { addedLabel, authorLine, MATCH_HINT, showMatchHint, STATUS_LABEL } from '../lib/format'
 import { isNew, isStale, progress, sortReading, STATUS_ICON, STATUSES } from '../lib/status'
 import { api } from '../lib/library'
 import { filterPapers } from '../lib/filterPapers'
@@ -431,7 +431,7 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
             {shown.map((p, k) => {
               const busy = importing.has(p.id)
               const pr = reading ? progress(p) : null
-              const sub = pr ? `读到第 ${pr.page} / ${pr.total} 页` : busy ? '正在识别标题和作者…' : downloading.has(p.id) ? [authorLine(p), p.year, '正在下载 PDF…'].filter(Boolean).join(' · ') : p.needsMatch && p.matchIssue ? MATCH_HINT[p.matchIssue] : [authorLine(p), p.year].filter(Boolean).join(' · ') || '没有作者信息'
+              const sub = pr ? `读到第 ${pr.page} / ${pr.total} 页` : busy ? '正在识别标题和作者…' : downloading.has(p.id) ? [authorLine(p), p.year, '正在下载 PDF…'].filter(Boolean).join(' · ') : showMatchHint(p) && p.matchIssue ? MATCH_HINT[p.matchIssue] : [authorLine(p), p.year].filter(Boolean).join(' · ')
               return (
                 <Fragment key={p.id}>
                 {p.id === firstStale && <div className="tr-sep" role="presentation">最近没碰 · 超过 30 天没打开</div>}
@@ -475,7 +475,7 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
                     </span>
                     <span className="rt">
                       <b className={'row-title' + (p.readingStatus === 'done' ? ' read' : '')} title={p.title}>{live ? <Marked text={p.title} q={query} /> : p.title}</b>
-                      <small>{sub}</small>
+                      {sub && <small>{sub}</small>}
                       {(() => {
                         const h = hitsOf.get(p.id)
                         if (!h || !onOpenHit) return null

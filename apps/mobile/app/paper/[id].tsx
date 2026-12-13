@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputInstance, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
-import { addedLabel, authorLine, formatCitation, MATCH_HINT, progress, sizeLabel, SOURCE_LABEL, splitName, STATUS_LABEL, STATUSES, suggestFileName, TAG_COLOR_LABEL, TAG_COLORS, tagColorMap, toBibTeX, toRIS, type Author, type Candidate, type CiteStyle, type Paper, type PaperMeta, type PaperPatch, type TagColor } from '@flax/core'
+import { addedLabel, authorLine, formatCitation, MATCH_HINT, progress, showMatchHint, sizeLabel, SOURCE_LABEL, splitName, STATUS_LABEL, STATUSES, suggestFileName, TAG_COLOR_LABEL, TAG_COLORS, tagColorMap, toBibTeX, toRIS, type Author, type Candidate, type CiteStyle, type Paper, type PaperMeta, type PaperPatch, type TagColor } from '@flax/core'
 import { app, showNotice, useVersion } from '../../src/services'
 import { openPaper } from '../../src/openPaper'
 import { hasPdf } from '../../src/platform/files'
@@ -123,7 +123,7 @@ export default function PaperScreen() {
       </View>
       {paper.readingStatus === 'reading' && (pr || paper.lastOpenedAt) ? <Text style={{ color: t.sub, fontSize: 13, paddingHorizontal: 16, marginTop: 8 }}>{[pr && `读到第 ${pr.page} / ${pr.total} 页`, paper.lastOpenedAt && `${addedLabel(paper.lastOpenedAt)}打开过`].filter(Boolean).join(' · ')}</Text> : null}
 
-      {paper.needsMatch || matching ? <MatchCard paper={paper} busy={matching} onManual={() => setFocusTitle((x) => x + 1)} /> : null}
+      {showMatchHint(paper) || matching ? <MatchCard paper={paper} busy={matching} onManual={() => setFocusTitle((x) => x + 1)} /> : null}
 
       <View style={{ marginTop: 16 }}>
         <Section title="批注" action={annotations.length ? <Text style={{ color: t.sub, fontSize: 14, padding: 8 }}>{annotations.length}</Text> : undefined}>

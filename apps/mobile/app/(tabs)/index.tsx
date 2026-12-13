@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, FlatList, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { authorLine, filterPapers, shortVenue, formatCitation, isNew, isStale, MATCH_HINT, progress, STATUS_LABEL, STATUSES, tagColorMap, toBibTeX, toRIS, type CiteStyle, type Paper, type ReadingStatus } from '@flax/core'
+import { authorLine, filterPapers, shortVenue, formatCitation, isNew, isStale, MATCH_HINT, progress, showMatchHint, STATUS_LABEL, STATUSES, tagColorMap, toBibTeX, toRIS, type CiteStyle, type Paper, type ReadingStatus } from '@flax/core'
 import { app, showNotice, useVersion } from '../../src/services'
 import type { SyncStatus } from '../../src/sync'
 import { fetchingIds, openPaper } from '../../src/openPaper'
@@ -501,7 +501,7 @@ function PaperRow({ p, tagColors, busy, downloading, onLong }: { p: Paper; tagCo
           <ActivityIndicator size="small" color={t.sub} />
           <Text style={{ fontSize: 13, color: t.sub }}>{status}</Text>
         </View>
-      ) : p.needsMatch ? (
+      ) : showMatchHint(p) ? (
         <Text style={{ fontSize: 13, color: t.danger }}>{p.matchIssue ? MATCH_HINT[p.matchIssue] : '信息可能不完整'}，在详情里匹配</Text>
       ) : !main ? (
         <Text style={{ fontSize: 13, color: t.sub }}>没有 PDF</Text>
