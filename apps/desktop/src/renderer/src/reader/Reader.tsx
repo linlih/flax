@@ -227,9 +227,8 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
   const [spaceHand, setSpaceHand] = useState(false)
   const hand = tool === 'hand' || spaceHand
   const [panning, setPanning] = useState(false)
-  /** 刚拖过页面：这次松开鼠标不算点击；空格按住期间拖过就不翻页 */
+  /** 刚拖过页面：这次松开鼠标不算点击 */
   const dragged = useRef(false)
-  const spaceDragged = useRef(false)
   /** 空格是不是正按着（事件处理里要读最新值，不能用 state） */
   const spaceDown = useRef(false)
   /** 全屏阅读：窗口全屏，两边的栏都收起来，只留论文 */
@@ -784,7 +783,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
     const move = (m: PointerEvent) => {
       const dx = m.clientX - start.x
       const dy = m.clientY - start.y
-      if (Math.abs(dx) + Math.abs(dy) > 3) dragged.current = spaceDragged.current = true
+      if (Math.abs(dx) + Math.abs(dy) > 3) dragged.current = true
       c.scrollLeft = start.left - dx
       c.scrollTop = start.top - dy
     }
@@ -973,12 +972,11 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
         if (focus) return toggleFocus()
         return
       }
-      // 按住空格临时变抓手；没拖就松开，照常翻一屏（⇧ 往回）
+      // 按住空格临时变抓手；松开回到原来的工具
       if (e.code === 'Space' && !typing && spaceCanPan(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         if (!e.repeat && !spaceDown.current) {
           spaceDown.current = true
-          spaceDragged.current = false
           setSpaceHand(true)
           window.getSelection()?.removeAllRanges()
           setSelBar(null)
@@ -1000,10 +998,8 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       e.preventDefault()
       spaceDown.current = false
       setSpaceHand(false)
-      const c = scrollRef.current
-      if (c && !spaceDragged.current) c.scrollBy({ top: (e.shiftKey ? -0.9 : 0.9) * c.clientHeight })
     }
-    // 按着空格切走窗口时收不到 keyup：直接放开，不翻页
+    // 按着空格切走窗口时收不到 keyup：直接放开
     const blur = () => {
       if (!spaceDown.current) return
       spaceDown.current = false
