@@ -79,3 +79,37 @@ function validIsbn(d: string): string | null {
   }
   return null
 }
+
+/**
+ * 把代码托管平台上的 PDF 预览页地址（GitHub/GitLab/Gitee/HuggingFace/Codeberg）转成原始 PDF 下载地址；
+ * 不是这类页面就原样返回。
+ */
+export function rawPdfUrl(raw: string): string {
+  let u: URL
+  try {
+    u = new URL(raw)
+  } catch {
+    return raw
+  }
+  const host = u.hostname.toLowerCase()
+  const path = u.pathname
+  if (!/\.pdf$/i.test(path)) return raw
+
+  if (host === 'github.com') {
+    const m = /^(\/[^/]+\/[^/]+)\/blob\/(.+)$/.exec(path)
+    if (m) return `${u.origin}${m[1]}/raw/${m[2]}`
+  }
+  if (host === 'gitee.com') {
+    const m = /^(\/[^/]+\/[^/]+)\/blob\/(.+)$/.exec(path)
+    if (m) return `${u.origin}${m[1]}/raw/${m[2]}`
+  }
+  if (host === 'huggingface.co') {
+    const m = /^(\/.+?)\/blob\/(.+)$/.exec(path)
+    if (m) return `${u.origin}${m[1]}/resolve/${m[2]}`
+  }
+  const gl = /^(\/.+?)\/-\/blob\/(.+)$/.exec(path)
+  if (gl) return `${u.origin}${gl[1]}/-/raw/${gl[2]}`
+  const gitea = /^(\/[^/]+\/[^/]+)\/src\/((?:branch|commit|tag)\/.+)$/.exec(path)
+  if (gitea) return `${u.origin}${gitea[1]}/raw/${gitea[2]}`
+  return raw
+}

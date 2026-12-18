@@ -79,12 +79,95 @@ export function extractPage(): PageInfo {
       }
     }
   }
+
+  // 3. GitHub / GitLab / Gitee / HuggingFace / Codeberg 等代码托管的 PDF 预览页（HTML 包装页，没有 citation_* 标签）
+  const rawPdfFromUrl = (rawUrl: string): string | undefined => {
+    try {
+      const u = new URL(rawUrl)
+      const host = u.hostname.toLowerCase()
+      const p = u.pathname
+      if (!/\.pdf$/i.test(p)) return undefined
+      if (host === 'github.com' || host === 'gitee.com') {
+        const m = /^(\/[^/]+\/[^/]+)\/blob\/(.+)$/.exec(p)
+        if (m) return `${u.origin}${m[1]}/raw/${m[2]}`
+      }
+      if (host === 'huggingface.co') {
+        const m = /^(\/.+?)\/blob\/(.+)$/.exec(p)
+        if (m) return `${u.origin}${m[1]}/resolve/${m[2]}`
+      }
+      const gl = /^(\/.+?)\/-\/blob\/(.+)$/.exec(p)
+      if (gl) return `${u.origin}${gl[1]}/-/raw/${gl[2]}`
+      const gitea = /^(\/[^/]+\/[^/]+)\/src\/((?:branch|commit|tag)\/.+)$/.exec(p)
+      if (gitea) return `${u.origin}${gitea[1]}/raw/${gitea[2]}`
+    } catch {
+      /* ignore */
+    }
+    return undefined
+  }
+
+  if (!info.isPdf && !info.pdfUrl) {
+    const raw = rawPdfFromUrl(location.href)
+    if (raw) {
+      info.pdfUrl = raw
+      info.isPdf = true
+    }
+  }
+
+  // 4. 其他 HTML 包装页里内嵌了 PDF（<embed> / <object> / <iframe> / Raw 下载按钮）
+  if (!info.isPdf && !info.pdfUrl) {
+    const abs = (v: string | null) => {
+      if (!v) return undefined
+      try {
+        const u = new URL(v, location.href)
+        return /^https?:$/.test(u.protocol) ? u.href : undefined
+      } catch {
+        return undefined
+      }
+    }
+    const embed = document.querySelector<HTMLElement>('embed[type="application/pdf"][src], object[type="application/pdf"][data]')
+    const embedded = abs(embed?.getAttribute('src') ?? embed?.getAttribute('data') ?? null)
+    const framePdf = abs(
+      Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[src], embed[src]'))
+        .map((el) => el.getAttribute('src'))
+        .find((s) => !!s && /\.pdf(?:$|[?#])/i.test(s)) ?? null
+    )
+    const rawBtn = abs(document.querySelector<HTMLAnchorElement>('a[data-testid="raw-button"][href], a[href*="/raw/"][href$=".pdf"], a[href$=".pdf?raw=true"]')?.getAttribute('href') ?? null)
+    const foundPdf = embedded ?? framePdf ?? rawBtn
+    if (foundPdf) {
+      info.pdfUrl = foundPdf
+      if (/\.pdf$/i.test(location.pathname)) info.isPdf = true
+    }
+  }
+
   return info
 }
 
 /** 打不进页面时（PDF 阅读器、浏览器自己的页面）只看网址 */
 export function pageFromUrl(url: string): PageInfo {
-  return { url, ids: {}, meta: {}, isPdf: /\.pdf(?:$|[?#])/i.test(url) }
+  const isPdf = /\.pdf(?:$|[?#])/i.test(url)
+  let pdfUrl: string | undefined
+  try {
+    const u = new URL(url)
+    const host = u.hostname.toLowerCase()
+    const p = u.pathname
+    if (/\.pdf$/i.test(p)) {
+      if (host === 'github.com' || host === 'gitee.com') {
+        const m = /^(\/[^/]+\/[^/]+)\/blob\/(.+)$/.exec(p)
+        if (m) pdfUrl = `${u.origin}${m[1]}/raw/${m[2]}`
+      } else if (host === 'huggingface.co') {
+        const m = /^(\/.+?)\/blob\/(.+)$/.exec(p)
+        if (m) pdfUrl = `${u.origin}${m[1]}/resolve/${m[2]}`
+      } else {
+        const gl = /^(\/.+?)\/-\/blob\/(.+)$/.exec(p)
+        const gitea = /^(\/[^/]+\/[^/]+)\/src\/((?:branch|commit|tag)\/.+)$/.exec(p)
+        if (gl) pdfUrl = `${u.origin}${gl[1]}/-/raw/${gl[2]}`
+        else if (gitea) pdfUrl = `${u.origin}${gitea[1]}/raw/${gitea[2]}`
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return { url, ids: {}, meta: {}, isPdf, ...(pdfUrl ? { pdfUrl } : {}) }
 }
 
 const PAPER_URLS = [
@@ -95,8 +178,8 @@ const PAPER_URLS = [
   /\/10\.\d{4,9}\/[^\s/]+/
 ]
 
-/** 这个页面上有没有能存的论文：有编号，或者有 citation_title，或者网址是论文页 */
+/** 这个页面上有没有能存的论文：有编号，或者有 citation_title，或者有 PDF（直链/预览页），或者网址是论文页 */
 export function looksLikePaper(p: PageInfo): boolean {
-  // 直接打开的 PDF 也算：Flax 会按网址自己下载
-  return !!(p.isPdf || p.ids.doi || p.ids.arxiv || p.meta.title || PAPER_URLS.some((re) => re.test(p.url)))
+  // 直接打开的 PDF 或提取出 PDF 下载链接的页面也算
+  return !!(p.isPdf || p.pdfUrl || p.ids.doi || p.ids.arxiv || p.meta.title || PAPER_URLS.some((re) => re.test(p.url)))
 }

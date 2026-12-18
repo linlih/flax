@@ -81,15 +81,17 @@ export default defineBackground(() => {
     try {
       await flax.ping()
       let r: Saved
-      if (page.isPdf) {
-        // 直接打开的 PDF：先自己下（带登录状态），下不了再请 Flax 按网址下
+      const directPdf = page.isPdf || (!page.ids.doi && !page.ids.arxiv && !page.meta.title && !!page.pdfUrl)
+      if (directPdf) {
+        // 直接打开的 PDF 或 GitHub blob 等预览包装页：优先在浏览器里下真实 PDF（带登录状态），下不了再请 Flax 按网址下
+        const targetUrl = page.pdfUrl ?? page.url
         let file: Awaited<ReturnType<typeof downloadPdf>> | null = null
         try {
-          file = await downloadPdf(page.url)
+          file = await downloadPdf(targetUrl)
         } catch {
           file = null
         }
-        r = file ? await flax.file(file.data, file.name, null, s.window) : await flax.save(page, s.window)
+        r = file ? await flax.file(file.data, file.name, null, s.window) : await flax.save({ ...page, url: targetUrl, isPdf: true }, s.window)
       } else {
         r = await flax.save(page, s.window)
       }

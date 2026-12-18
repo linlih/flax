@@ -3,6 +3,7 @@
 // 2. 排队做：联网查元数据（arXiv 有限速），查完再更新记录
 // 不依赖平台：读文件、算哈希、存文件、读 PDF 里的文字都由平台传进来（桌面用 node:fs、node:crypto 和 pdf.js）。
 import { findIdentifiers, guessFromPdf, identifyPdf, identifyText, idLabel, idsInText, searchByTitle, splitName, type FetchText, type FoundIds, type PdfFacts } from './metadata'
+import { rawPdfUrl } from './ids'
 import { bibToPaper, parseBibTeX } from './cite'
 import type { Library } from './library'
 import type { FileRef, Paper, PaperMeta } from './model'
@@ -21,6 +22,8 @@ export interface PageInfo {
   meta?: { title?: string; authors?: string[]; year?: number; venue?: string; abstract?: string }
   /** 标签页里直接打开的是 PDF：Flax 按网址自己下载这个文件 */
   isPdf?: boolean
+  /** 网页上的直接 PDF 下载地址（例如 GitHub blob 页对应 raw 地址） */
+  pdfUrl?: string
 }
 
 /** 插件存完或查完以后，告诉它库里那一篇的情况 */
@@ -456,7 +459,10 @@ export class Importer {
     const lib = this.d.library
     const ids = pageIds(page)
     // 直接打开的 PDF：就存这个文件。arXiv 的除外，按编号存详情更全，PDF 照样从 arXiv 下
-    if (page.isPdf === true && !ids.arxiv) return this.addPdfFromPage(String(page.url), ids)
+    if (page.isPdf === true && !ids.arxiv) {
+      const pdfTarget = typeof page.pdfUrl === 'string' && /^https?:\/\//i.test(page.pdfUrl) ? page.pdfUrl : String(page.url)
+      return this.addPdfFromPage(pdfTarget, ids)
+    }
     const meta = pageMeta(page, ids)
     const hasId = !!(ids.arxiv || ids.doi)
     if (!hasId && !meta) return null
@@ -493,7 +499,8 @@ export class Importer {
     const lib = this.d.library
     const known = ids.doi ? lib.findDuplicate(ids) : null
     if (known && known.paper.files.length > 0) return { ...this.pageResult(known.paper), status: 'existing' }
-    return this.addPdfData(await this.fetchPdf(url), fileNameFromUrl(url))
+    const target = rawPdfUrl(url)
+    return this.addPdfData(await this.fetchPdf(target), fileNameFromUrl(target))
   }
 
   /**
@@ -639,11 +646,12 @@ export class Importer {
 
   /** 下载链接指向的 PDF，和选文件导入一样处理（查重、联网查详情）。出错用通知告诉用户 */
   private async addFromUrl(url: string): Promise<void> {
-    const fileName = fileNameFromUrl(url)
+    const target = rawPdfUrl(url)
+    const fileName = fileNameFromUrl(target)
     const fail = (message: string) => this.d.onNotice({ kind: 'failed', fileName, message })
     let body: Uint8Array
     try {
-      body = await this.fetchPdf(url)
+      body = await this.fetchPdf(target)
     } catch (e) {
       return fail(e instanceof Error ? e.message : String(e))
     }

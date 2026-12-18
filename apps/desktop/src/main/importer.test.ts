@@ -455,3 +455,30 @@ describe('relink a missing PDF', () => {
     expect(lib.getPaper(b!.id)!.files).toHaveLength(1)
   })
 })
+
+describe('GitHub blob PDF URL import', () => {
+  it('resolves GitHub blob PDF page URLs to raw PDF bytes via addFromText', async () => {
+    const rawUrl = 'https://github.com/MiniMax-AI/minimax-code/raw/main/docs/MiniMax_Code_Technical_Report_ZH.pdf'
+    const blobUrl = 'https://github.com/MiniMax-AI/minimax-code/blob/main/docs/MiniMax_Code_Technical_Report_ZH.pdf'
+    web[rawUrl] = makePdf([[{ text: 'MiniMax Code Technical Report', size: 16, y: 700 }]])
+
+    expect(await importer.addFromText(blobUrl)).toBe(true)
+    expect(calls).toContain(rawUrl)
+    expect(calls).not.toContain(blobUrl)
+    expect(lib.listPapers()[0]).toMatchObject({
+      title: 'MiniMax Code Technical Report',
+      files: [{ originalName: 'MiniMax_Code_Technical_Report_ZH.pdf' }]
+    })
+  })
+
+  it('resolves GitHub blob PDF page URLs to raw PDF bytes via addFromPage', async () => {
+    const rawUrl = 'https://github.com/MiniMax-AI/minimax-code/raw/main/docs/MiniMax_Code_Technical_Report_ZH.pdf'
+    const blobUrl = 'https://github.com/MiniMax-AI/minimax-code/blob/main/docs/MiniMax_Code_Technical_Report_ZH.pdf'
+    web[rawUrl] = makePdf([[{ text: 'MiniMax Code Technical Report', size: 16, y: 700 }]])
+
+    const r = await importer.addFromPage({ url: blobUrl, isPdf: true, pdfUrl: rawUrl })
+    expect(r?.status).toBe('added')
+    expect(calls).toContain(rawUrl)
+    expect(calls).not.toContain(blobUrl)
+  })
+})

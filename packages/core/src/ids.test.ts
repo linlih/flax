@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractArxivId, extractDoi, extractIsbn } from './ids'
+import { extractArxivId, extractDoi, extractIsbn, rawPdfUrl } from './ids'
 
 describe('extractArxivId', () => {
   it('finds a new-style id with version in a PDF header', () => {
@@ -54,5 +54,23 @@ describe('extractIsbn', () => {
     expect(extractIsbn('call 9780306406157 now')).toBeNull()
     expect(extractIsbn('978-0-306-40615-7', true)).toBe('9780306406157')
     expect(extractIsbn('see page 9780306406157 of it', true)).toBeNull()
+  })
+})
+
+describe('rawPdfUrl', () => {
+  it('rewrites GitHub/GitLab/Gitee/HuggingFace/Codeberg PDF viewer URLs to raw PDF download URLs', () => {
+    expect(rawPdfUrl('https://github.com/MiniMax-AI/minimax-code/blob/main/docs/MiniMax_Code_Technical_Report_ZH.pdf')).toBe(
+      'https://github.com/MiniMax-AI/minimax-code/raw/main/docs/MiniMax_Code_Technical_Report_ZH.pdf'
+    )
+    expect(rawPdfUrl('https://gitlab.example.com/group/sub/repo/-/blob/main/paper.pdf')).toBe(
+      'https://gitlab.example.com/group/sub/repo/-/raw/main/paper.pdf'
+    )
+    expect(rawPdfUrl('https://huggingface.co/org/model/blob/main/report.pdf')).toBe(
+      'https://huggingface.co/org/model/resolve/main/report.pdf'
+    )
+    expect(rawPdfUrl('https://codeberg.org/org/repo/src/branch/main/doc.pdf')).toBe(
+      'https://codeberg.org/org/repo/raw/branch/main/doc.pdf'
+    )
+    expect(rawPdfUrl('https://github.com/org/repo/blob/main/README.md')).toBe('https://github.com/org/repo/blob/main/README.md')
   })
 })
