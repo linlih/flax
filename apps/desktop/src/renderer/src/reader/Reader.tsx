@@ -835,6 +835,8 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
   }
   /** 换颜色：只写了评论的（note）选了颜色就变成高亮 */
   const recolor = (a: Annotation, color: HighlightColor) => void update(a.id, a.type === 'note' ? { color, type: 'highlight' } : { color })
+  /** 换样式：高亮和下划线原地互转，保留颜色、选区和评论 */
+  const retype = (a: Annotation, type: 'highlight' | 'underline') => void update(a.id, { type })
 
   // 只写评论的批注，评论框关掉时还是空的：当没加过，悄悄删掉（不然页面上留一条看不出意思的虚线）
   const prevActive = useRef<string | null>(null)
@@ -1218,6 +1220,8 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                 {ctx.anno && (
                   <>
                     <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); setActive({ id: a.id, at: spotFor(a) ?? ctx.at, focus: true }) }}>{ctx.anno.comment ? '编辑批注' : '添加批注'}</button>
+                    {ctx.anno.type !== 'highlight' && <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); retype(a, 'highlight') }}>改成高亮</button>}
+                    {ctx.anno.type !== 'underline' && <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); retype(a, 'underline') }}>改成下划线</button>}
                     <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); void toNote(a) }}>摘到笔记</button>
                   </>
                 )}
@@ -1245,6 +1249,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                 focus={active.focus ?? false}
                 onComment={(text) => void update(activeAnno.id, { comment: text })}
                 onColor={(c) => recolor(activeAnno, c)}
+                onType={(t) => retype(activeAnno, t)}
                 onRemove={() => void remove(activeAnno)}
                 onToNote={() => void toNote(activeAnno)}
                 onClose={() => setActive(null)}
@@ -1331,6 +1336,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                 onCollapse={() => setActive(null)}
                 onComment={(a, text) => void update(a.id, { comment: text })}
                 onColor={recolor}
+                onType={retype}
                 onRemove={(a) => void remove(a)}
                 onToNote={(a) => void toNote(a)}
                 onCopy={(a) => { void navigator.clipboard.writeText(a.target.quote.exact); toast({ text: '已复制' }) }}
@@ -1449,12 +1455,13 @@ function spaceCanPan(target: EventTarget | null): boolean {
   return !!el.closest('.reader-toolbar, .reader-bar, .reader-scroll')
 }
 
-function AnnotationCard({ a, at, focus, onComment, onColor, onRemove, onClose, onToNote }: {
+function AnnotationCard({ a, at, focus, onComment, onColor, onType, onRemove, onClose, onToNote }: {
   a: Annotation
   at: Spot
   focus: boolean
   onComment: (text: string) => void
   onColor: (c: HighlightColor) => void
+  onType: (t: 'highlight' | 'underline') => void
   onRemove: () => void
   onClose: () => void
   onToNote: () => void
@@ -1485,6 +1492,10 @@ function AnnotationCard({ a, at, focus, onComment, onColor, onRemove, onClose, o
         />
       </label>
       <div className="anno-card-row">
+        <div className="seg-s" role="radiogroup" aria-label="标注样式">
+          <button type="button" role="radio" aria-checked={a.type === 'highlight'} aria-label="高亮" title="改成高亮" onClick={() => onType('highlight')}><Icon name="highlight" size={14} /></button>
+          <button type="button" role="radio" aria-checked={a.type === 'underline'} aria-label="下划线" title="改成下划线" onClick={() => onType('underline')}><Icon name="underline" size={14} /></button>
+        </div>
         {COLORS.map((c) => (
           <button key={c.id} type="button" className={`swatch swatch-s sw-${c.id}`} aria-label={a.type === 'note' ? `涂成${c.label}` : c.label} title={a.type === 'note' ? `涂成${c.label}高亮` : c.label} aria-pressed={a.type !== 'note' && a.color === c.id} onClick={() => onColor(c.id)} />
         ))}

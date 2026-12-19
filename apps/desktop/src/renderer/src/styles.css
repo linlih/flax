@@ -278,10 +278,11 @@ textarea.inp { min-height: 0; }
 .sw-blue { background: var(--sw-blue); color: var(--sw-blue); }
 .sw-pink { background: var(--sw-pink); color: var(--sw-pink); }
 .sw-purple { background: var(--sw-purple); color: var(--sw-purple); }
-.anno-card { flex-direction: column; align-items: stretch; gap: 6px; width: 300px; }
+.anno-card { flex-direction: column; align-items: stretch; gap: 6px; width: 320px; }
 .anno-card-row { display: flex; align-items: center; gap: 2px; }
 .anno-card-row .link { padding: 0 6px; font-size: 13px; }
 .anno-card-row .swatch-s:first-child { margin-left: 4px; }
+.anno-card-row .seg-s, .anno-edit-row .seg-s { margin-right: 4px; flex: none; }
 .anno-card-row .hint { flex: 1; font-size: 12px; }
 .seg-s { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--segmented); }
 .seg-s button { width: 30px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--text-2); cursor: pointer; }
@@ -357,7 +358,7 @@ textarea.inp { min-height: 0; }
 .anno-comment svg { vertical-align: -2px; margin-right: 6px; color: var(--text-2); }
 .anno-edit { display: flex; flex-direction: column; gap: 6px; }
 .anno-edit .anno-card-note textarea { min-height: calc(1lh + 18px); font-size: 13px; }
-.anno-edit-row { display: flex; align-items: center; gap: 2px; margin: 0 -4px -4px 0; }
+.anno-edit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; row-gap: 6px; margin: 0 -4px -4px 0; }
 .anno-edit-row .link { font-size: 13px; padding: 0 6px; }
 .swatch-s { width: 16px; height: 16px; margin: 0 3px 0 0; }
 .swatch-s[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 3px currentColor; }

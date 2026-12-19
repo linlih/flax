@@ -11,7 +11,7 @@ import { kbd, mod } from '../lib/platform'
 /** 超过这么多条才显示筛选 */
 const FILTER_MIN = 8
 
-export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCollapse, onComment, onColor, onRemove, onToNote, onCopy }: {
+export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCollapse, onComment, onColor, onType, onRemove, onToNote, onCopy }: {
   annos: Annotation[]
   /** 网页版里找不到位置的那几条（点了在 PDF 里看） */
   missing?: Set<string>
@@ -23,6 +23,7 @@ export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCol
   onCollapse: () => void
   onComment: (a: Annotation, text: string) => void
   onColor: (a: Annotation, color: HighlightColor) => void
+  onType: (a: Annotation, type: 'highlight' | 'underline') => void
   onRemove: (a: Annotation) => void
   onToNote: (a: Annotation) => void
   onCopy: (a: Annotation) => void
@@ -99,6 +100,7 @@ export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCol
             onCollapse={onCollapse}
             onComment={(t) => onComment(a, t)}
             onColor={(c) => onColor(a, c)}
+            onType={(t) => onType(a, t)}
             onRemove={() => onRemove(a)}
             onToNote={() => onToNote(a)}
             onCopy={() => onCopy(a)}
@@ -109,6 +111,8 @@ export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCol
       {menu && (
         <div ref={menuRef} className="menu row-menu anno-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 168), top: Math.min(menu.y, window.innerHeight - 170) }} onMouseDown={(e) => e.preventDefault()}>
           <button type="button" role="menuitem" onClick={pick(onSelect)}>{menu.a.comment?.trim() ? '编辑评论' : '添加评论'}</button>
+          {menu.a.type !== 'highlight' && <button type="button" role="menuitem" onClick={pick((a) => onType(a, 'highlight'))}>改成高亮</button>}
+          {menu.a.type !== 'underline' && <button type="button" role="menuitem" onClick={pick((a) => onType(a, 'underline'))}>改成下划线</button>}
           <button type="button" role="menuitem" onClick={pick(onToNote)}>摘到笔记</button>
           <button type="button" role="menuitem" onClick={pick(onCopy)}>复制原文</button>
           <div className="menu-sep" />
@@ -119,7 +123,7 @@ export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCol
   )
 }
 
-function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment, onColor, onRemove, onToNote, onCopy, onMenu }: {
+function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment, onColor, onType, onRemove, onToNote, onCopy, onMenu }: {
   a: Annotation
   on: boolean
   missing: boolean
@@ -130,6 +134,7 @@ function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment
   onCollapse: () => void
   onComment: (text: string) => void
   onColor: (c: HighlightColor) => void
+  onType: (type: 'highlight' | 'underline') => void
   onRemove: () => void
   onToNote: () => void
   onCopy: () => void
@@ -178,6 +183,10 @@ function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment
               />
             </label>
             <div className="anno-edit-row">
+              <div className="seg-s" role="radiogroup" aria-label="标注样式">
+                <button type="button" role="radio" aria-checked={a.type === 'highlight'} aria-label="高亮" title="改成高亮" onClick={() => onType('highlight')}><Icon name="highlight" size={14} /></button>
+                <button type="button" role="radio" aria-checked={a.type === 'underline'} aria-label="下划线" title="改成下划线" onClick={() => onType('underline')}><Icon name="underline" size={14} /></button>
+              </div>
               {COLORS.map((c) => (
                 <button key={c.id} type="button" className={`swatch swatch-s sw-${c.id}`} aria-label={c.label} title={c.label} aria-pressed={a.type !== 'note' && a.color === c.id} onClick={() => onColor(c.id)} />
               ))}
