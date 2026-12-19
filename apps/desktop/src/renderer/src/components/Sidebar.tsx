@@ -1,21 +1,10 @@
 import { useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Folder } from '@flax/core'
 import { Icon, type IconName } from './Icon'
+import { useL, useLocale } from '../lib/i18n'
 import type { View } from '../lib/library'
-import { composing, isMac, isWeb, kbd, TRASH } from '../lib/platform'
+import { composing, isMac, isWeb, kbd, trashName } from '../lib/platform'
 import { api } from '../lib/library'
-
-// 在读、待读放在最上面：打开应用先看到正在读和接下来要读的
-const LIBRARY: { id: View; label: string; icon: IconName }[] = [
-  { id: 'reading', label: '在读', icon: 'reading' },
-  { id: 'toread', label: '待读', icon: 'toread' },
-  { id: 'all', label: '全部论文', icon: 'all' }
-]
-const KNOWLEDGE: { id: View; label: string; icon: IconName }[] = [
-  { id: 'ai', label: '问全库', icon: 'sparkle' },
-  { id: 'terms', label: '术语', icon: 'terms' },
-  { id: 'notes', label: '笔记', icon: 'notes' }
-]
 
 export const PAPER_DRAG_TYPE = 'application/x-flax-paper-ids'
 
@@ -47,6 +36,18 @@ function savedWidth(): number {
 }
 
 export function Sidebar(p: Props) {
+  const L = useL()
+  const { locale } = useLocale()
+  const libraryItems: { id: View; label: string; icon: IconName }[] = [
+    { id: 'reading', label: L('在读', 'Reading'), icon: 'reading' },
+    { id: 'toread', label: L('待读', 'To Read'), icon: 'toread' },
+    { id: 'all', label: L('全部论文', 'All Papers'), icon: 'all' }
+  ]
+  const knowledgeItems: { id: View; label: string; icon: IconName }[] = [
+    { id: 'ai', label: L('问全库', 'Ask Library'), icon: 'sparkle' },
+    { id: 'terms', label: L('术语', 'Glossary'), icon: 'terms' },
+    { id: 'notes', label: L('笔记', 'Notes'), icon: 'notes' }
+  ]
   const [width, setWidth] = useState(savedWidth)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
@@ -92,14 +93,14 @@ export function Sidebar(p: Props) {
   }
 
   return (
-    <nav className="app-sidebar drag" aria-label="侧边栏" style={{ '--side-w': `${width}px` } as CSSProperties}>
-      <div className="panel-resize right no-drag" role="separator" aria-orientation="vertical" aria-label="拖动调整侧边栏宽度" onPointerDown={startResize} />
+    <nav className="app-sidebar drag" aria-label={L('侧边栏', 'Sidebar')} style={{ '--side-w': `${width}px` } as CSSProperties}>
+      <div className="panel-resize right no-drag" role="separator" aria-orientation="vertical" aria-label={L('拖动调整侧边栏宽度', 'Drag to resize sidebar')} onPointerDown={startResize} />
       {!isMac && !isWeb && (
         <button
           type="button"
           className="icon-btn tool app-menu no-drag"
-          aria-label="菜单"
-          title="菜单"
+          aria-label={L('菜单', 'Menu')}
+          title={L('菜单', 'Menu')}
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect()
             void api.popupMenu(r.left, r.bottom + 4)
@@ -108,26 +109,26 @@ export function Sidebar(p: Props) {
           <Icon name="menu" size={18} />
         </button>
       )}
-      <button type="button" className="search no-drag" aria-label={kbd('快速搜索（⌘K）')} title="在论文里找：标题、作者、标签" onClick={p.onSearch}>
+      <button type="button" className="search no-drag" aria-label={kbd(L('快速搜索（⌘K）', 'Quick Search (⌘K)'))} title={L('在论文里找：标题、作者、标签', 'Search papers: title, author, tags')} onClick={p.onSearch}>
         <Icon name="search" size={16} />
-        <span>快速搜索</span>
+        <span>{L('快速搜索', 'Quick Search')}</span>
         <span className="kbd">{kbd('⌘K')}</span>
       </button>
       <div className="side-scroll no-drag">
-        <div className="side-list">{LIBRARY.map(item)}</div>
+        <div className="side-list">{libraryItems.map(item)}</div>
         <div className="side-list">
-          <div className="grp">知识</div>
-          {KNOWLEDGE.map(item)}
+          <div className="grp">{L('知识', 'Knowledge')}</div>
+          {knowledgeItems.map(item)}
         </div>
         <div className="side-list">
           <div className="grp">
-            <span>文件夹</span>
-            <button type="button" className="icon-btn" aria-label="新建文件夹" onClick={() => setAdding(true)}><Icon name="plus" size={14} /></button>
+            <span>{L('文件夹', 'Folders')}</span>
+            <button type="button" className="icon-btn" aria-label={L('新建文件夹', 'New folder')} onClick={() => setAdding(true)}><Icon name="plus" size={14} /></button>
           </div>
           {p.folders.map((f) => {
             const id: View = `folder:${f.id}`
             if (editing === f.id) {
-              return <FolderInput key={f.id} initial={f.name} label="文件夹名称" onDone={(name) => { setEditing(null); if (name && name !== f.name) p.onRenameFolder(f.id, name) }} />
+              return <FolderInput key={f.id} initial={f.name} label={L('文件夹名称', 'Folder name')} placeholder={L('文件夹名称', 'Folder name')} onDone={(name) => { setEditing(null); if (name && name !== f.name) p.onRenameFolder(f.id, name) }} />
             }
             return (
               <div key={f.id} className="side-wrap">
@@ -146,24 +147,24 @@ export function Sidebar(p: Props) {
                   <span className="side-l" title={f.name}>{f.name}</span>
                   <span className="count num">{p.counts[id] ?? 0}</span>
                 </button>
-                <button type="button" className="icon-btn side-more" aria-label={`${f.name}的更多操作`} onClick={() => setMenu(menu === f.id ? null : f.id)}><Icon name="more" size={14} /></button>
+                <button type="button" className="icon-btn side-more" aria-label={L(`${f.name}的更多操作`, `More actions for ${f.name}`)} onClick={() => setMenu(menu === f.id ? null : f.id)}><Icon name="more" size={14} /></button>
                 {menu === f.id && (
                   <div className="menu" role="menu" onMouseLeave={() => setMenu(null)}>
-                    <button type="button" role="menuitem" onClick={() => { setMenu(null); setEditing(f.id) }}>重命名</button>
-                    <button type="button" role="menuitem" className="danger" onClick={() => { setMenu(null); p.onRemoveFolder(f.id) }}>删除文件夹</button>
-                    <p className="menu-hint">论文不会被删除</p>
+                    <button type="button" role="menuitem" onClick={() => { setMenu(null); setEditing(f.id) }}>{L('重命名', 'Rename')}</button>
+                    <button type="button" role="menuitem" className="danger" onClick={() => { setMenu(null); p.onRemoveFolder(f.id) }}>{L('删除文件夹', 'Delete Folder')}</button>
+                    <p className="menu-hint">{L('论文不会被删除', 'Papers will not be deleted')}</p>
                   </div>
                 )}
               </div>
             )
           })}
-          {adding && <FolderInput initial="" label="新文件夹名称" onDone={(name) => { setAdding(false); if (name) p.onCreateFolder(name) }} />}
-          {!adding && p.folders.length === 0 && <p className="side-empty">把论文拖到文件夹里分组。一篇可以在多个文件夹里。</p>}
+          {adding && <FolderInput initial="" label={L('新文件夹名称', 'New folder name')} placeholder={L('文件夹名称', 'Folder name')} onDone={(name) => { setAdding(false); if (name) p.onCreateFolder(name) }} />}
+          {!adding && p.folders.length === 0 && <p className="side-empty">{L('把论文拖到文件夹里分组。一篇可以在多个文件夹里。', 'Drag papers here to group them. A paper can belong to multiple folders.')}</p>}
         </div>
       </div>
       <div className="no-drag">
         {p.syncNote && (
-          <button type="button" className={'side side-sync' + (p.syncNote.error ? ' err' : '')} title="打开同步设置" onClick={() => p.onSelect('settings')}>
+          <button type="button" className={'side side-sync' + (p.syncNote.error ? ' err' : '')} title={L('打开同步设置', 'Open Sync Settings')} onClick={() => p.onSelect('settings')}>
             <Icon name={p.syncNote.error ? 'warn' : 'sync'} />
             <span className="side-l">{p.syncNote.text}</span>
           </button>
@@ -172,20 +173,20 @@ export function Sidebar(p: Props) {
         {((p.counts.trash ?? 0) > 0 || p.view === 'trash') && (
           <button type="button" className="side" aria-current={p.view === 'trash' ? 'page' : undefined} onClick={() => p.onSelect('trash')}>
             <Icon name="trash" />
-            <span className="side-l">{TRASH}</span>
+            <span className="side-l">{trashName(locale)}</span>
             <span className="count num">{p.counts.trash ?? 0}</span>
           </button>
         )}
         <button type="button" className="side" aria-current={p.view === 'settings' ? 'page' : undefined} onClick={() => p.onSelect('settings')}>
           <Icon name="settings" />
-          <span>设置</span>
+          <span>{L('设置', 'Settings')}</span>
         </button>
       </div>
     </nav>
   )
 }
 
-function FolderInput({ initial, label, onDone }: { initial: string; label: string; onDone: (name: string) => void }) {
+function FolderInput({ initial, label, placeholder, onDone }: { initial: string; label: string; placeholder: string; onDone: (name: string) => void }) {
   const [v, setV] = useState(initial)
   // Enter 和失去焦点都会结束编辑，只处理第一次
   const done = useRef(false)
@@ -203,7 +204,7 @@ function FolderInput({ initial, label, onDone }: { initial: string; label: strin
     <label className="side side-input">
       <Icon name="folder" />
       <span className="sr">{label}</span>
-      <input autoFocus value={v} placeholder="文件夹名称" onChange={(e) => setV(e.target.value)} onKeyDown={key} onBlur={() => finish(v.trim())} />
+      <input autoFocus value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onKeyDown={key} onBlur={() => finish(v.trim())} />
     </label>
   )
 }

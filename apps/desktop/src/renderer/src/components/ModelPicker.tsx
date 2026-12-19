@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AiModel, AiStatus } from '../../../shared/api'
 import { serviceName, usableServices } from '../lib/ai'
+import { useL } from '../lib/i18n'
 import { api } from '../lib/library'
 import { Icon, Spinner } from './Icon'
 
@@ -21,6 +22,7 @@ export function modelName(service: string | null, model: string): string {
 }
 
 export function ModelPicker({ status, onManage, up = true }: { status: AiStatus; onManage: () => void; up?: boolean }) {
+  const l = useL()
   const [open, setOpen] = useState(false)
   const [lists, setLists] = useState<Lists>({})
   const [q, setQ] = useState('')
@@ -68,32 +70,32 @@ export function ModelPicker({ status, onManage, up = true }: { status: AiStatus;
 
   return (
     <div className="mp" ref={root}>
-      <button type="button" className="mp-btn" aria-haspopup="listbox" aria-expanded={open} title={sel ? `${serviceName(status.services.find((s) => s.id === sel.service)!)} · ${sel.model}` : '选择模型'} onClick={() => setOpen((o) => !o)}>
-        <span className="mp-cur">{sel ? modelName(sel.service, sel.model) : '选择模型'}</span>
+      <button type="button" className="mp-btn" aria-haspopup="listbox" aria-expanded={open} title={sel ? `${serviceName(status.services.find((s) => s.id === sel.service)!)} · ${sel.model}` : l('选择模型', 'Select model')} onClick={() => setOpen((o) => !o)}>
+        <span className="mp-cur">{sel ? modelName(sel.service, sel.model) : l('选择模型', 'Select model')}</span>
         <Icon name="down" size={12} />
       </button>
       {open && (
-        <div className={`mp-menu ${up ? 'up' : 'down'}`} role="listbox" aria-label="模型">
+        <div className={`mp-menu ${up ? 'up' : 'down'}`} role="listbox" aria-label={l('模型', 'Models')}>
           {total > 8 && (
             <div className="mp-search">
               <Icon name="search" size={14} />
-              <input ref={search} type="text" placeholder="搜索模型" value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} />
+              <input ref={search} type="text" placeholder={l('搜索模型', 'Search models')} value={q} onChange={(e) => setQ(e.target.value)} spellCheck={false} />
             </div>
           )}
           <div className="mp-scroll">
-            {services.length === 0 && <p className="hint mp-empty">还没有能用的服务。</p>}
+            {services.length === 0 && <p className="hint mp-empty">{l('还没有能用的服务。', 'No providers configured yet.')}</p>}
             {services.map((s) => {
-              const l = lists[s.id]
-              const models = l?.state === 'ok' ? l.models.filter((m) => !query || m.id.toLowerCase().includes(query) || m.name?.toLowerCase().includes(query)) : []
-              if (query && l?.state === 'ok' && models.length === 0) return null
+              const lState = lists[s.id]
+              const models = lState?.state === 'ok' ? lState.models.filter((m) => !query || m.id.toLowerCase().includes(query) || m.name?.toLowerCase().includes(query)) : []
+              if (query && lState?.state === 'ok' && models.length === 0) return null
               return (
                 <div key={s.id} className="mp-group">
                   <div className="mp-h">
                     <span>{serviceName(s)}</span>
-                    {l?.state === 'loading' && <Spinner />}
+                    {lState?.state === 'loading' && <Spinner />}
                   </div>
-                  {l?.state === 'error' && (
-                    <p className="mp-err ai-error">{l.message}<button type="button" className="link" onClick={() => load(s.id, true)}>重试</button></p>
+                  {lState?.state === 'error' && (
+                    <p className="mp-err ai-error">{lState.message}<button type="button" className="link" onClick={() => load(s.id, true)}>{l('重试', 'Retry')}</button></p>
                   )}
                   {models.map((m) => {
                     const on = sel?.service === s.id && sel.model === m.id
@@ -109,8 +111,8 @@ export function ModelPicker({ status, onManage, up = true }: { status: AiStatus;
             })}
           </div>
           <div className="mp-foot">
-            <button type="button" className="link" onClick={() => services.forEach((s) => load(s.id, true))}>刷新列表</button>
-            <button type="button" className="link" onClick={() => { setOpen(false); onManage() }}>管理 AI 服务</button>
+            <button type="button" className="link" onClick={() => services.forEach((s) => load(s.id, true))}>{l('刷新列表', 'Refresh list')}</button>
+            <button type="button" className="link" onClick={() => { setOpen(false); onManage() }}>{l('管理 AI 服务', 'Manage AI Providers')}</button>
           </div>
         </div>
       )}

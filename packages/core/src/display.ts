@@ -1,14 +1,23 @@
 // 界面上显示的文字和列表的筛选、排序。桌面和手机共用，不依赖平台。
+import type { Locale } from './i18n'
 import type { MatchIssue, MetadataSource, Paper, ReadingStatus, TagColor } from './model'
 import { normalizeTitle } from './text'
 
 export const STATUS_LABEL: Record<ReadingStatus, string> = { inbox: '未读', to_read: '待读', reading: '在读', done: '读过' }
+const STATUS_LABEL_EN: Record<ReadingStatus, string> = { inbox: 'Unread', to_read: 'To Read', reading: 'Reading', done: 'Done' }
+export const statusLabels = (locale: Locale): Record<ReadingStatus, string> => (locale === 'zh' ? STATUS_LABEL : STATUS_LABEL_EN)
 
 export const MATCH_HINT: Record<MatchIssue, string> = {
   no_id: '没有找到 DOI、arXiv 编号或 ISBN',
   lookup_failed: '联网查询失败，可以重试',
   not_found: '编号没有查到对应的信息'
 }
+const MATCH_HINT_EN: Record<MatchIssue, string> = {
+  no_id: 'No DOI, arXiv ID, or ISBN found',
+  lookup_failed: 'Online lookup failed; try again',
+  not_found: 'No metadata found for this identifier'
+}
+export const matchHints = (locale: Locale): Record<MatchIssue, string> => (locale === 'zh' ? MATCH_HINT : MATCH_HINT_EN)
 
 /** PDF 没有 DOI / arXiv / ISBN 属于正常情况，不主动提示异常；有编号但联网失败或未查到时才提示匹配 */
 export function showMatchHint(p: Pick<Paper, 'needsMatch' | 'matchIssue' | 'identifiers'>): boolean {
@@ -52,22 +61,38 @@ export const SOURCE_LABEL: Record<MetadataSource, string> = {
   web: '来自网页',
   user: '手动编辑过'
 }
+const SOURCE_LABEL_EN: Record<MetadataSource, string> = {
+  arxiv: 'From arXiv',
+  crossref: 'From Crossref',
+  openalex: 'From OpenAlex',
+  openlibrary: 'From Open Library',
+  ai: 'Identified by AI from first pages',
+  pdf: 'Extracted from PDF text',
+  filename: 'From filename',
+  web: 'From web page',
+  user: 'Edited manually'
+}
+export const sourceLabels = (locale: Locale): Record<MetadataSource, string> => (locale === 'zh' ? SOURCE_LABEL : SOURCE_LABEL_EN)
 
-export function authorLine(p: Pick<Paper, 'authors'>, max = 3): string {
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+export function authorLine(p: Pick<Paper, 'authors'>, max = 3, locale: Locale = 'zh'): string {
   const names = p.authors.map((a) => [a.given, a.family].filter(Boolean).join(' '))
   if (names.length <= max) return names.join(', ')
-  return `${names.slice(0, max).join(', ')} 等 ${names.length} 人`
+  return locale === 'zh' ? `${names.slice(0, max).join(', ')} 等 ${names.length} 人` : `${names.slice(0, max).join(', ')} et al.`
 }
 
-export function addedLabel(iso: string, now = new Date()): string {
+export function addedLabel(iso: string, now = new Date(), locale: Locale = 'zh'): string {
   const d = new Date(iso)
   const mins = (now.getTime() - d.getTime()) / 60000
-  if (mins < 2) return '刚刚'
+  if (mins < 2) return locale === 'zh' ? '刚刚' : 'Just now'
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const diff = Math.round((day(now) - day(d)) / 86400000)
-  if (diff === 0) return '今天'
-  if (diff === 1) return '昨天'
-  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`
+  if (diff === 0) return locale === 'zh' ? '今天' : 'Today'
+  if (diff === 1) return locale === 'zh' ? '昨天' : 'Yesterday'
+  if (d.getFullYear() === now.getFullYear()) {
+    return locale === 'zh' ? `${d.getMonth() + 1}月${d.getDate()}日` : `${MONTHS_EN[d.getMonth()]} ${d.getDate()}`
+  }
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
@@ -143,6 +168,8 @@ export function renameTagIn(tags: string[], old: string, next: string): string[]
 }
 
 export const TAG_COLOR_LABEL: Record<TagColor, string> = { red: '红色', orange: '橙色', yellow: '黄色', green: '绿色', blue: '蓝色', purple: '紫色', gray: '灰色' }
+const TAG_COLOR_LABEL_EN: Record<TagColor, string> = { red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue', purple: 'Purple', gray: 'Gray' }
+export const tagColorLabels = (locale: Locale): Record<TagColor, string> => (locale === 'zh' ? TAG_COLOR_LABEL : TAG_COLOR_LABEL_EN)
 
 /** 标签 → 颜色 */
 export function tagColorMap(tags: { tag: string; color?: TagColor }[]): Map<string, TagColor> {

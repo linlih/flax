@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react'
 import type { Paper } from '@flax/core'
 import type { NoteSummary } from '../../../shared/api'
 import { normalizeTitle } from '@flax/core'
+import { useL, useLocale } from '../lib/i18n'
 import { editedLabel } from '../lib/notes'
 import { Icon } from './Icon'
 import { NoteEditor } from './NoteEditor'
@@ -17,6 +18,8 @@ interface Props {
 }
 
 export function NotesView({ notes, papers, openId, onOpen, onOpenNoteTitle, onOpenAnnotation }: Props) {
+  const l = useL()
+  const { locale } = useLocale()
   const [q, setQ] = useState('')
   const paperTitle = useMemo(() => new Map(papers.map((p) => [p.id, p.title])), [papers])
   const rows = useMemo(() => {
@@ -45,30 +48,30 @@ export function NotesView({ notes, papers, openId, onOpen, onOpenNoteTitle, onOp
       <section className="tray notes-list" aria-labelledby="h-notes">
         <div className="tray-h tray-h-row">
           <div style={{ flex: 1 }}>
-            <h2 id="h-notes" className="lbl" style={{ margin: 0 }}>全部笔记</h2>
-            <span className="big num">{rows.length === notes.length ? `${notes.length} 篇` : `${rows.length} / ${notes.length} 篇`}</span>
+            <h2 id="h-notes" className="lbl" style={{ margin: 0 }}>{l('全部笔记', 'All Notes')}</h2>
+            <span className="big num">{rows.length === notes.length ? l(`${notes.length} 篇`, `${notes.length} notes`) : l(`${rows.length} / ${notes.length} 篇`, `${rows.length} / ${notes.length}`)}</span>
           </div>
-          <button type="button" className="btn btn-s" onClick={create}><Icon name="plus" size={14} />新笔记</button>
+          <button type="button" className="btn btn-s" onClick={create}><Icon name="plus" size={14} />{l('新笔记', 'New Note')}</button>
         </div>
         <label className="filter">
           <Icon name="search" size={16} />
-          <span className="sr">筛选笔记</span>
-          <input type="text" placeholder="筛选标题、内容、论文" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} />
+          <span className="sr">{l('筛选笔记', 'Filter notes')}</span>
+          <input type="text" placeholder={l('筛选标题、内容、论文', 'Filter title, text, paper')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} />
         </label>
-        <div className="card notes-items" role="listbox" aria-label="笔记">
+        <div className="card notes-items" role="listbox" aria-label={l('笔记', 'Notes')}>
           {rows.map((n) => (
             <button key={n.id} type="button" role="option" aria-selected={n.id === openId} className={'note-item' + (n.id === openId ? ' sel' : '')} onClick={() => onOpen(n.id)}>
               <b>{n.title}</b>
               {n.excerpt && <span className="note-ex">{n.excerpt}</span>}
-              <small>{[editedLabel(n.updatedAt), n.paperId && paperTitle.get(n.paperId) && `论文：${paperTitle.get(n.paperId)}`].filter(Boolean).join(' · ')}</small>
+              <small>{[editedLabel(n.updatedAt, locale), n.paperId && paperTitle.get(n.paperId) && l(`论文：${paperTitle.get(n.paperId)}`, `Paper: ${paperTitle.get(n.paperId)}`)].filter(Boolean).join(' · ')}</small>
             </button>
           ))}
           {notes.length === 0 && (
             <div className="table-empty">
-              还没有笔记。直接在右边写，或者读论文时在右边栏切到"笔记"。
+              {l('还没有笔记。直接在右边写，或者读论文时在右边栏切到"笔记"。', 'No notes yet. Start writing on the right, or switch to the Notes tab while reading a paper.')}
             </div>
           )}
-          {notes.length > 0 && rows.length === 0 && <div className="table-empty">没有符合筛选条件的笔记。</div>}
+          {notes.length > 0 && rows.length === 0 && <div className="table-empty">{l('没有符合筛选条件的笔记。', 'No matching notes.')}</div>}
         </div>
       </section>
       <section className="notes-editor">
@@ -85,7 +88,7 @@ export function NotesView({ notes, papers, openId, onOpen, onOpenNoteTitle, onOp
             onNew={create}
           />
         ) : (
-          <div className="notes-empty hint">这篇笔记的文件不在了。</div>
+          <div className="notes-empty hint">{l('这篇笔记的文件不在了。', 'This note file is no longer present.')}</div>
         )}
       </section>
     </div>

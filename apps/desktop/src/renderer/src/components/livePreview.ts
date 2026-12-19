@@ -7,6 +7,7 @@
 import { syntaxTree } from '@codemirror/language'
 import { EditorSelection, type EditorState, type Range, type StateCommand } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
+import { getLocale, L as loc } from '../lib/i18n'
 import { kbd } from '../lib/platform'
 import { findInlineMath, MathWidget } from './noteMath'
 import { isGapLine } from './noteKeys'
@@ -29,7 +30,7 @@ class CheckboxWidget extends WidgetType {
     box.type = 'checkbox'
     box.className = 'cm-lp-check'
     box.checked = this.checked
-    box.setAttribute('aria-label', this.checked ? '已完成' : '未完成')
+    box.setAttribute('aria-label', this.checked ? loc('已完成', 'Completed') : loc('未完成', 'Not completed'))
     box.addEventListener('mousedown', (e) => {
       e.preventDefault()
       // "[ ]" 和 "[x]" 中间那个字符
@@ -70,9 +71,9 @@ const M = {
   em: mark('cm-lp-em'),
   strike: mark('cm-lp-strike'),
   code: mark('cm-lp-code'),
-  link: mark('cm-lp-link', { title: kbd('⌘ 点击打开') }),
-  anno: mark('cm-lp-link cm-annolink', { title: '点击跳回原文' }),
-  wiki: mark('cm-lp-link cm-wikilink', { title: kbd('⌘ 点击打开') }),
+  link: (locale = getLocale()) => mark('cm-lp-link', { title: kbd(locale === 'en' ? '⌘Click to open' : '⌘ 点击打开') }),
+  anno: (locale = getLocale()) => mark('cm-lp-link cm-annolink', { title: locale === 'en' ? 'Click to jump back to source' : '点击跳回原文' }),
+  wiki: (locale = getLocale()) => mark('cm-lp-link cm-wikilink', { title: kbd(locale === 'en' ? '⌘Click to open' : '⌘ 点击打开') }),
   faint: mark('cm-lp-faint'),
   mathSrc: mark('cm-lp-mathsrc-inline'),
   done: mark('cm-lp-done')
@@ -80,7 +81,7 @@ const M = {
 const L = {
   h: [1, 2, 3, 4, 5, 6].map((n) => line(`cm-lp-h cm-lp-h${n}`)),
   quote: line('cm-lp-quote'),
-  excerpt: Decoration.line({ class: 'cm-lp-quote cm-lp-excerpt', attributes: { title: kbd('点击跳到论文里这一段（⌥ 点击可以修改）') } }),
+  excerpt: (locale = getLocale()) => Decoration.line({ class: 'cm-lp-quote cm-lp-excerpt', attributes: { title: kbd(locale === 'en' ? 'Click to jump to paper passage (⌥Click to edit)' : '点击跳到论文里这一段（⌥ 点击可以修改）') } }),
   code: line('cm-lp-codeblock'),
   codeFirst: line('cm-lp-codeblock cm-lp-codeblock-first'),
   codeLast: line('cm-lp-codeblock cm-lp-codeblock-last'),
@@ -157,7 +158,7 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
           const open = label[0]
           const close = label[1]
           if (open && close && close.from > open.to) {
-            out.push((/^(flax|paper):\/\/annotation\//.test(href) ? M.anno : M.link).range(open.to, close.from))
+            out.push((/^(flax|paper):\/\/annotation\//.test(href) ? M.anno() : M.link()).range(open.to, close.from))
             if (!touches(node.from, node.to)) {
               out.push(hide.range(open.from, open.to), hide.range(close.from, node.to))
             } else {
@@ -168,7 +169,7 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
         }
         // 引用：左边一条竖线，">" 不在这一行编辑时藏起来
         if (n === 'Blockquote') {
-          const deco = ANNO_RE.test(state.doc.sliceString(node.from, node.to)) ? L.excerpt : L.quote
+          const deco = ANNO_RE.test(state.doc.sliceString(node.from, node.to)) ? L.excerpt() : L.quote
           for (let pos = node.from; pos <= node.to; ) {
             const l = state.doc.lineAt(pos)
             out.push(deco.range(l.from))
@@ -265,13 +266,13 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
       const inner = m[1]!
       const bar = inner.indexOf('|')
       if (touches(start, end)) {
-        out.push(M.wiki.range(start + 2, end - 2))
+        out.push(M.wiki().range(start + 2, end - 2))
         continue
       }
       if (bar >= 0) {
-        out.push(hide.range(start, start + 3 + bar), M.wiki.range(start + 3 + bar, end - 2), hide.range(end - 2, end))
+        out.push(hide.range(start, start + 3 + bar), M.wiki().range(start + 3 + bar, end - 2), hide.range(end - 2, end))
       } else {
-        out.push(hide.range(start, start + 2), M.wiki.range(start + 2, end - 2), hide.range(end - 2, end))
+        out.push(hide.range(start, start + 2), M.wiki().range(start + 2, end - 2), hide.range(end - 2, end))
       }
     }
   }

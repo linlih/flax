@@ -3,6 +3,7 @@
 // 点空白处、按 Esc 或点 × 关掉；点在图上不关（免得和双击冲突）。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../components/Icon'
+import { useL } from '../lib/i18n'
 
 /** 铺满时最多把小图放大这么多倍 */
 const MAX_FIT = 4
@@ -45,6 +46,7 @@ export function zoomAt(v: View, factor: number, px: number, py: number, fit: Box
 }
 
 export function FigureViewer({ src, alt, caption, onClose }: { src: string; alt: string; caption: string; onClose: () => void }) {
+  const l = useL()
   const stageRef = useRef<HTMLDivElement>(null)
   const [natural, setNatural] = useState<Box | null>(null)
   const [stage, setStage] = useState<Box | null>(null)
@@ -130,7 +132,7 @@ export function FigureViewer({ src, alt, caption, onClose }: { src: string; alt:
 
   const zoomed = view.s > 1.001
   return (
-    <div className={'figure-view' + (zoomed ? ' zoomed' : '') + (dragging ? ' dragging' : '')} role="dialog" aria-modal="true" aria-label={caption || '放大的图'}>
+    <div className={'figure-view' + (zoomed ? ' zoomed' : '') + (dragging ? ' dragging' : '')} role="dialog" aria-modal="true" aria-label={caption || l('放大的图', 'Zoomed Figure')}>
       <div ref={stageRef} className="figure-view-stage" onClick={(e) => e.target === e.currentTarget && onClose()}>
         <img
           src={src}
@@ -143,7 +145,7 @@ export function FigureViewer({ src, alt, caption, onClose }: { src: string; alt:
         />
       </div>
       {caption && <p className="figure-view-cap">{caption}</p>}
-      <button type="button" className="icon-btn figure-view-close" aria-label="关闭" title="关闭（Esc）" autoFocus onClick={onClose}>
+      <button type="button" className="icon-btn figure-view-close" aria-label={l('关闭', 'Close')} title={l('关闭（Esc）', 'Close (Esc)')} autoFocus onClick={onClose}>
         <Icon name="close" size={16} />
       </button>
     </div>

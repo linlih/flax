@@ -20,15 +20,16 @@ import { loadOutline, type OutlineItem } from './toc'
 import { parseHash, renderPreview, resolveTarget } from './linkPreview'
 import { AiPanel } from './AiPanel'
 import { AnnoList } from './AnnoList'
-import { COLORS } from './colors'
+import { colorLabel, COLORS } from './colors'
 import { TranslateCard } from './TranslateCard'
 import { FigureViewer } from './FigureViewer'
 import { ReaderToolbar, type Tool } from './ReaderToolbar'
 import { useAiStatus } from '../lib/ai'
-import { composing, FILE_BASE, FILES_APP, FOCUS_KEY, isMac, isWeb, kbd, mod, TRASH } from '../lib/platform'
+import { getLocale, L, useL, useLocale } from '../lib/i18n'
+import { composing, FILE_BASE, filesAppName, FOCUS_KEY, isMac, isWeb, kbd, mod, trashName } from '../lib/platform'
 import { nearEnd } from '../lib/status'
 import type { HtmlView } from './html/htmlView'
-import { FAIL_TEXT, openHtml } from './html/open'
+import { failText, openHtml } from './html/open'
 import './html/html.css'
 
 
@@ -86,7 +87,8 @@ interface Props {
 /** 开着这么久，或者翻过第一页，才算"在读"：打开看一眼不算 */
 const READING_AFTER_MS = 30_000
 
-const MISSING = '找不到这篇论文的 PDF 文件，可能被从资料文件夹里移走或删掉了。'
+const MISSING_ZH = '找不到这篇论文的 PDF 文件，可能被从资料文件夹里移走或删掉了。'
+const missingText = () => L(MISSING_ZH, 'The PDF file for this paper is missing from your library folder.')
 
 /** 浮层的位置：滚动容器内容里的坐标，跟着页面一起滚 */
 interface Spot {
@@ -120,6 +122,8 @@ export interface ReaderJump {
 }
 
 export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, onOpenNoteTitle, onOpenAnnotation, onOpenSettings, terms, onReloadFile, onStatus }: Props) {
+  const l = useL()
+  const { locale } = useLocale()
   const file = paper.files.find((f) => f.role === 'main') ?? paper.files[0]!
   const hash = file.hash
   /** 现在显示的那个滚动区域：PDF 的或网页版的（浮层、拖动、坐标换算都用它） */
@@ -314,7 +318,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       // 别的设备上读得更靠后（或更晚读过别的页）：提示一下，点了才跳，不自己跳
       void api.library.positionElsewhere(paper.id).then((o) => {
         if (closed || !o || o.fileHash !== hash || o.page === (saved?.page ?? 1) || o.page > viewer.pagesCount) return
-        toast({ text: `在 ${o.device} 上读到第 ${o.page} 页`, group: 'elsewhere', action: { label: '跳过去', run: () => viewer.scrollPageIntoView({ pageNumber: o.page }) } })
+        toast({ text: L(`在 ${o.device} 上读到第 ${o.page} 页`, `Read up to page ${o.page} on ${o.device}`), group: 'elsewhere', action: { label: L('跳过去', 'Jump'), run: () => viewer.scrollPageIntoView({ pageNumber: o.page }) } })
       })
     })
     eventBus.on('pagechanging', ({ pageNumber }: { pageNumber: number }) => {
@@ -391,8 +395,14 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
         const name = (e as { name?: string }).name
         void api.library.fileMissing(paper.id).then((missing) => {
           if (!alive) return
-          if (missing) return setError(MISSING)
-          setError(name === 'PasswordException' ? '这个 PDF 设了密码，暂时打不开。' : name === 'InvalidPDFException' ? '文件已损坏，不是有效的 PDF。' : `打不开这个 PDF：${e instanceof Error ? e.message : String(e)}`)
+          if (missing) return setError(missingText())
+          setError(
+            name === 'PasswordException'
+              ? L('这个 PDF 设了密码，暂时打不开。', 'This PDF is password-protected and cannot be opened.')
+              : name === 'InvalidPDFException'
+                ? L('文件已损坏，不是有效的 PDF。', 'Corrupted or invalid PDF file.')
+                : L(`打不开这个 PDF：${e instanceof Error ? e.message : String(e)}`, `Could not open this PDF: ${e instanceof Error ? e.message : String(e)}`)
+          )
         })
       }
     )
@@ -471,7 +481,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       }
       setHtmlBusy(false)
       if ('fail' in r) {
-        toast({ text: FAIL_TEXT[r.fail] })
+        toast({ text: failText(r.fail, getLocale()) })
         setMode('pdf')
         return
       }
@@ -621,7 +631,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
         const parts = inHtml ? (html.current?.selectionParts(range) ?? []) : selectionParts(range, views())
         const rects = range.getClientRects()
         const last = rects[rects.length - 1]
-        if (inHtml && !parts.length && last && (tool === 'highlight' || tool === 'underline')) toast({ text: '这段文字在 PDF 里找不到，标不了。可以切到 PDF 再标。', group: 'html-miss' })
+        if (inHtml && !parts.length && last && (tool === 'highlight' || tool === 'underline')) toast({ text: l('这段文字在 PDF 里找不到，标不了。可以切到 PDF 再标。', 'This passage could not be matched in the PDF. Switch to PDF view to annotate it.'), group: 'html-miss' })
         if (parts.length && last) {
           setActive(null)
           const bar = { at: toSpot(last.right, last.bottom), parts, text: inHtml ? html.current!.selectedText(range) : sel.toString() }
@@ -699,8 +709,8 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
   const closeTrans = useCallback(() => setTrans(null), [])
   const relink = async () => {
     const r = await api.library.relink(paper.id)
-    if (r === 'not_pdf') toast({ text: '选的文件不是有效的 PDF' })
-    if (r === 'other_paper') toast({ text: '这个文件属于库里的另一篇论文' })
+    if (r === 'not_pdf') toast({ text: l('选的文件不是有效的 PDF', 'Selected file is not a valid PDF') })
+    if (r === 'other_paper') toast({ text: l('这个文件属于库里的另一篇论文', 'This file belongs to another paper in your library') })
     if (r === 'ok') onReloadFile()
   }
 
@@ -856,7 +866,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
     await api.library.removeAnnotation(a.id)
     setActive(null)
     await reload()
-    toast({ text: '已删除批注', action: { label: '撤销', run: () => void api.library.restoreAnnotation(a.id).then(reload) } })
+    toast({ text: l('已删除批注', 'Annotation deleted'), action: { label: l('撤销', 'Undo'), run: () => void api.library.restoreAnnotation(a.id).then(reload) } })
   }
 
   const jumpTo = (a: Annotation, open = true) => {
@@ -1082,7 +1092,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
   /** 摘到笔记：在这篇的笔记末尾加一个引用块，能跳回原文 */
   const toNote = async (a: Annotation) => {
     setActive(null)
-    await appendToNote(quoteBlock(a.target.quote.exact, a.page + 1, a.id, a.comment))
+    await appendToNote(quoteBlock(a.target.quote.exact, a.page + 1, a.id, a.comment, getLocale()))
   }
   /** 往这篇的笔记末尾加一段；没有笔记就新建一篇 */
   const appendToNote = async (block: string) => {
@@ -1100,7 +1110,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       await api.notes.save(currentNote.id, body + (body.endsWith('\n\n') || !body ? '' : body.endsWith('\n') ? '\n' : '\n\n') + block + '\n')
       openNotes()
     }
-    toast({ text: '已摘到笔记' })
+    toast({ text: l('已摘到笔记', 'Excerpted to note') })
   }
   /** 拖栏靠论文那一边的边缘改宽度（右边两栏拖左边缘，左边栏拖右边缘）；各记各的 */
   const startResize = (e: React.PointerEvent, startW: number, set: (w: number) => void, key: 'panelW' | 'aiW' | 'tocW' | 'annosW', min: number, max = 640, dir: 1 | -1 = 1) => {
@@ -1152,7 +1162,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
   const activeAnno = active ? annos.find((a) => a.id === active.id) : undefined
   const pagesWithNotes = useMemo(() => new Set(annos.map((a) => a.page + 1)), [annos])
   const pageCount = doc?.numPages ?? file.pageCount ?? 0
-  const scaleLabel = mode === 'html' ? `${Math.round(fontScale * 100)}%` : scale.preset === 'auto' ? '自动' : scale.preset === 'page-width' ? '适合宽度' : scale.preset === 'page-fit' ? '整页' : `${Math.round(scale.value * 100)}%`
+  const scaleLabel = mode === 'html' ? `${Math.round(fontScale * 100)}%` : scale.preset === 'auto' ? l('自动', 'Auto') : scale.preset === 'page-width' ? l('适合宽度', 'Page Width') : scale.preset === 'page-fit' ? l('整页', 'Page Fit') : `${Math.round(scale.value * 100)}%`
 
   const [noteMenu, setNoteMenu] = useState(false)
   const pickNote = (id: string) => {
@@ -1165,7 +1175,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
   const noteTools = (
     <>
       <div className="reader-more">
-        <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={noteMenu} aria-label="笔记的更多操作" title={paperNotes.length > 1 ? `这篇论文有 ${paperNotes.length} 篇笔记` : '更多'} onClick={() => setNoteMenu((v) => !v)}><Icon name="more" size={16} /></button>
+        <button type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={noteMenu} aria-label={l('笔记的更多操作', 'More note actions')} title={paperNotes.length > 1 ? l(`这篇论文有 ${paperNotes.length} 篇笔记`, `${paperNotes.length} notes for this paper`) : l('更多', 'More')} onClick={() => setNoteMenu((v) => !v)}><Icon name="more" size={16} /></button>
         {noteMenu && (
           <div className="menu" role="menu" onMouseLeave={() => setNoteMenu(false)}>
             {paperNotes.length > 1 && (
@@ -1174,13 +1184,13 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                 <div className="menu-sep" />
               </>
             )}
-            <button type="button" role="menuitem" disabled={!currentNote} onClick={() => { setNoteMenu(false); newPaperNote() }}>新笔记</button>
-            {currentNote && !isWeb && <button type="button" role="menuitem" onClick={() => { setNoteMenu(false); void api.notes.showInFinder(currentNote.id) }}>在{FILES_APP}中显示</button>}
-            {currentNote && <button type="button" role="menuitem" className="danger" onClick={() => { setNoteMenu(false); void api.notes.remove(currentNote.id).then(() => { setNoteId(null); setDrafting(false); setSlot((n) => n + 1) }) }}>移到{TRASH}</button>}
+            <button type="button" role="menuitem" disabled={!currentNote} onClick={() => { setNoteMenu(false); newPaperNote() }}>{l('新笔记', 'New Note')}</button>
+            {currentNote && !isWeb && <button type="button" role="menuitem" onClick={() => { setNoteMenu(false); void api.notes.showInFinder(currentNote.id) }}>{l(`在${filesAppName(locale)}中显示`, `Show in ${filesAppName(locale)}`)}</button>}
+            {currentNote && <button type="button" role="menuitem" className="danger" onClick={() => { setNoteMenu(false); void api.notes.remove(currentNote.id).then(() => { setNoteId(null); setDrafting(false); setSlot((n) => n + 1) }) }}>{l(`移到${trashName(locale)}`, `Move to ${trashName(locale)}`)}</button>}
           </div>
         )}
       </div>
-      <button type="button" className="icon-btn" aria-label="隐藏笔记" title={kbd('隐藏笔记（⌥⌘N）')} onClick={() => togglePref('panel', false, setShowPanel)}><Icon name="close" size={16} /></button>
+      <button type="button" className="icon-btn" aria-label={l('隐藏笔记', 'Hide notes')} title={kbd(l('隐藏笔记（⌥⌘N）', 'Hide notes (⌥⌘N)'))} onClick={() => togglePref('panel', false, setShowPanel)}><Icon name="close" size={16} /></button>
     </>
   )
   const noteView = (
@@ -1213,22 +1223,22 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
               <div className="reader-float menu ctx-menu" style={{ left: ctx.at.x, top: ctx.at.y } as CSSProperties} role="menu" onMouseDown={(e) => e.preventDefault()}>
                 {ctx.bar && (
                   <>
-                    <button type="button" role="menuitem" onClick={() => { setCtx(null); void create('note', lastColor, true, ctx.bar) }}>添加批注</button>
-                    <button type="button" role="menuitem" onClick={() => { setCtx(null); void create('highlight', lastColor, false, ctx.bar).then((made) => made[0] && toNote(made[0])) }}>摘到笔记</button>
+                    <button type="button" role="menuitem" onClick={() => { setCtx(null); void create('note', lastColor, true, ctx.bar) }}>{l('添加批注', 'Add Note')}</button>
+                    <button type="button" role="menuitem" onClick={() => { setCtx(null); void create('highlight', lastColor, false, ctx.bar).then((made) => made[0] && toNote(made[0])) }}>{l('摘到笔记', 'Excerpt to Note')}</button>
                   </>
                 )}
                 {ctx.anno && (
                   <>
-                    <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); setActive({ id: a.id, at: spotFor(a) ?? ctx.at, focus: true }) }}>{ctx.anno.comment ? '编辑批注' : '添加批注'}</button>
-                    {ctx.anno.type !== 'highlight' && <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); retype(a, 'highlight') }}>改成高亮</button>}
-                    {ctx.anno.type !== 'underline' && <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); retype(a, 'underline') }}>改成下划线</button>}
-                    <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); void toNote(a) }}>摘到笔记</button>
+                    <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); setActive({ id: a.id, at: spotFor(a) ?? ctx.at, focus: true }) }}>{ctx.anno.comment ? l('编辑批注', 'Edit Note') : l('添加批注', 'Add Note')}</button>
+                    {ctx.anno.type !== 'highlight' && <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); retype(a, 'highlight') }}>{l('改成高亮', 'Switch to Highlight')}</button>}
+                    {ctx.anno.type !== 'underline' && <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); retype(a, 'underline') }}>{l('改成下划线', 'Switch to Underline')}</button>}
+                    <button type="button" role="menuitem" onClick={() => { const a = ctx.anno!; setCtx(null); void toNote(a) }}>{l('摘到笔记', 'Excerpt to Note')}</button>
                   </>
                 )}
-                {ctx.text && <button type="button" role="menuitem" onClick={() => askAi(ctx.text)}>问 AI</button>}
-                {ctx.text && <button type="button" role="menuitem" onClick={() => translate(ctx.text, ctx.at)}>翻译</button>}
-                {ctx.text && <button type="button" role="menuitem" onClick={() => { void navigator.clipboard.writeText(ctx.text); setCtx(null); toast({ text: '已复制' }) }}>复制</button>}
-                {ctx.anno && <button type="button" role="menuitem" className="danger" onClick={() => { const a = ctx.anno!; setCtx(null); void remove(a) }}>删除</button>}
+                {ctx.text && <button type="button" role="menuitem" onClick={() => askAi(ctx.text)}>{l('问 AI', 'Ask AI')}</button>}
+                {ctx.text && <button type="button" role="menuitem" onClick={() => translate(ctx.text, ctx.at)}>{l('翻译', 'Translate')}</button>}
+                {ctx.text && <button type="button" role="menuitem" onClick={() => { void navigator.clipboard.writeText(ctx.text); setCtx(null); toast({ text: l('已复制', 'Copied') }) }}>{l('复制', 'Copy')}</button>}
+                {ctx.anno && <button type="button" role="menuitem" className="danger" onClick={() => { const a = ctx.anno!; setCtx(null); void remove(a) }}>{l('删除', 'Delete')}</button>}
               </div>
             )}
 
@@ -1237,7 +1247,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
             {peek && (
               <div className={'reader-float link-peek' + (peek.above ? ' above' : '')} style={{ left: peek.at.x, top: peek.at.y + (peek.above ? -6 : 6) } as CSSProperties} aria-hidden="true">
                 <img src={peek.src} width={peek.w} height={peek.h} alt="" />
-                <span className="link-peek-foot">第 {peek.page} 页 · 点击跳过去</span>
+                <span className="link-peek-foot">{l(`第 ${peek.page} 页 · 点击跳过去`, `p. ${peek.page} · Click to jump`)}</span>
               </div>
             )}
 
@@ -1262,16 +1272,16 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
     <div className={`reader paper-${dark ? 'dark' : 'light'}${focus ? ' focus' : ''}`}>
       {figure && <FigureViewer src={figure.src} alt={figure.alt} caption={figure.caption} onClose={() => setFigure(null)} />}
       <header className="reader-bar drag">
-        <button type="button" className="icon-btn reader-back no-drag" aria-label={`返回${backLabel}`} title={kbd(`返回${backLabel}（⌘[）`)} onClick={onBack}><Icon name="back" /></button>
-        {!focus && <button type="button" className="icon-btn tool no-drag" aria-pressed={seeThumbs} aria-label="左边栏：页面、目录和批注" title={kbd(`${showThumbs ? '隐藏' : '显示'}左边栏：页面、目录和批注（⌥⌘S）`)} onClick={() => togglePref('thumbs', !showThumbs, setShowThumbs)}><Icon name="thumbs" /></button>}
+        <button type="button" className="icon-btn reader-back no-drag" aria-label={l(`返回${backLabel}`, `Back to ${backLabel}`)} title={kbd(l(`返回${backLabel}（⌘[）`, `Back to ${backLabel} (⌘[)`))} onClick={onBack}><Icon name="back" /></button>
+        {!focus && <button type="button" className="icon-btn tool no-drag" aria-pressed={seeThumbs} aria-label={l('左边栏：页面、目录和批注', 'Left sidebar: Pages, Outline & Annotations')} title={kbd(l(`${showThumbs ? '隐藏' : '显示'}左边栏：页面、目录和批注（⌥⌘S）`, `${showThumbs ? 'Hide' : 'Show'} sidebar: Pages, Outline & Annotations (⌥⌘S)`))} onClick={() => togglePref('thumbs', !showThumbs, setShowThumbs)}><Icon name="thumbs" /></button>}
         <div className="reader-title">
           <span className="reader-name" title={paper.title}>{paper.title}</span>
           {pageCount > 0 && (
             <label className="reader-page no-drag">
-              <span>第</span>
+              <span>{l('第', 'p.')}</span>
               <input
                 className="num"
-                aria-label="页码"
+                aria-label={l('页码', 'Page number')}
                 value={pageInput}
                 inputMode="numeric"
                 onChange={(e) => setPageInput(e.target.value.replace(/\D/g, ''))}
@@ -1279,49 +1289,49 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                 onBlur={() => setPageInput(String(page))}
                 style={{ width: `${Math.max(2, String(pageCount).length) + 1.2}ch` }}
               />
-              <span>页，共 {pageCount} 页</span>
+              <span>{l(`页，共 ${pageCount} 页`, `of ${pageCount}`)}</span>
             </label>
           )}
         </div>
         {doc && paper.readingStatus !== 'done' && nearEnd(page, doc.numPages) && (
-          <button type="button" className="btn btn-s mark-done no-drag" onClick={() => onStatus('done')}><Icon name="done" size={14} />标为读过</button>
+          <button type="button" className="btn btn-s mark-done no-drag" onClick={() => onStatus('done')}><Icon name="done" size={14} />{l('标为读过', 'Mark Done')}</button>
         )}
         <div className="reader-tools no-drag">
           {arxivId && (
-            <div className="seg reader-mode" role="group" aria-label="怎么显示论文">
-              <button type="button" aria-pressed={mode === 'pdf'} title="PDF 原版：和印出来的一样" onClick={() => switchMode('pdf')}>PDF</button>
-              <button type="button" aria-pressed={mode === 'html'} title="arXiv 网页版：排版跟着窗口走，字号可调。批注和 PDF 是同一份" onClick={() => switchMode('html')}>网页版</button>
+            <div className="seg reader-mode" role="group" aria-label={l('怎么显示论文', 'View mode')}>
+              <button type="button" aria-pressed={mode === 'pdf'} title={l('PDF 原版：和印出来的一样', 'Original PDF layout')} onClick={() => switchMode('pdf')}>PDF</button>
+              <button type="button" aria-pressed={mode === 'html'} title={l('arXiv 网页版：排版跟着窗口走，字号可调。批注和 PDF 是同一份', 'Reflowable arXiv HTML with adjustable font size; shares annotations with PDF')} onClick={() => switchMode('html')}>{l('网页版', 'HTML')}</button>
             </div>
           )}
-          <div className="zoom" role="group" aria-label={mode === 'html' ? '字号' : '缩放'}>
-            <button type="button" className="icon-btn tool" aria-label="缩小" title={kbd('缩小（⌘-，或按住 Ctrl 滚动滚轮）')} onClick={() => zoom(-1)}><Icon name="minus" size={16} /></button>
-            <button type="button" className="zoom-l num" title={kbd('自动大小（⌘0）')} onClick={() => zoom(0)}>{scaleLabel}</button>
-            <button type="button" className="icon-btn tool" aria-label="放大" title={kbd('放大（⌘+，或按住 Ctrl 滚动滚轮）')} onClick={() => zoom(1)}><Icon name="plus" size={16} /></button>
+          <div className="zoom" role="group" aria-label={mode === 'html' ? l('字号', 'Font size') : l('缩放', 'Zoom')}>
+            <button type="button" className="icon-btn tool" aria-label={l('缩小', 'Zoom out')} title={kbd(l('缩小（⌘-，或按住 Ctrl 滚动滚轮）', 'Zoom out (⌘- or Ctrl+Scroll)'))} onClick={() => zoom(-1)}><Icon name="minus" size={16} /></button>
+            <button type="button" className="zoom-l num" title={kbd(l('自动大小（⌘0）', 'Automatic size (⌘0)'))} onClick={() => zoom(0)}>{scaleLabel}</button>
+            <button type="button" className="icon-btn tool" aria-label={l('放大', 'Zoom in')} title={kbd(l('放大（⌘+，或按住 Ctrl 滚动滚轮）', 'Zoom in (⌘+ or Ctrl+Scroll)'))} onClick={() => zoom(1)}><Icon name="plus" size={16} /></button>
           </div>
-          <button type="button" className="icon-btn tool" aria-pressed={find.open} aria-label="在文中查找" title={kbd('在文中查找（⌘F）')} onClick={() => (find.open ? closeFind() : openFind())}><Icon name="search" /></button>
+          <button type="button" className="icon-btn tool" aria-pressed={find.open} aria-label={l('在文中查找', 'Find in paper')} title={kbd(l('在文中查找（⌘F）', 'Find in paper (⌘F)'))} onClick={() => (find.open ? closeFind() : openFind())}><Icon name="search" /></button>
           <div className="reader-more">
-            <button type="button" className="icon-btn tool" aria-haspopup="menu" aria-expanded={more} aria-label="更多" title="更多：论文详情、深色 / 浅色" onClick={() => setMore((v) => !v)}><Icon name="more" /></button>
+            <button type="button" className="icon-btn tool" aria-haspopup="menu" aria-expanded={more} aria-label={l('更多', 'More')} title={l('更多：论文详情、深色 / 浅色', 'More: Paper Details, Appearance')} onClick={() => setMore((v) => !v)}><Icon name="more" /></button>
             {more && (
               <div className="menu" role="menu" onMouseLeave={() => setMore(false)}>
-                <button type="button" role="menuitem" onClick={() => { setMore(false); onInfo() }}>论文详情</button>
-                <button type="button" role="menuitem" onClick={() => { setMore(false); void api.setAppearance(dark ? 'light' : 'dark') }}>{dark ? '换成浅色外观' : '换成深色外观'}</button>
+                <button type="button" role="menuitem" onClick={() => { setMore(false); onInfo() }}>{l('论文详情', 'Paper Details')}</button>
+                <button type="button" role="menuitem" onClick={() => { setMore(false); void api.setAppearance(dark ? 'light' : 'dark') }}>{dark ? l('换成浅色外观', 'Switch to Light Mode') : l('换成深色外观', 'Switch to Dark Mode')}</button>
               </div>
             )}
           </div>
-          <button type="button" className="icon-btn tool" aria-pressed={focus} aria-label={focus ? '退出全屏阅读' : '全屏阅读'} title={focus ? '退出全屏阅读（Esc）' : kbd(kbd(`全屏阅读：只留论文（${FOCUS_KEY}）`))} onClick={toggleFocus}><Icon name={focus ? 'shrink' : 'fit'} /></button>
-          {!focus && <button type="button" className="icon-btn tool" aria-pressed={seePanel} aria-label="笔记" title={seePanel ? kbd('隐藏笔记（⌥⌘N）') : kbd('显示笔记（⌥⌘N）')} onClick={() => toggleSide('panel')}><Icon name="notes" /></button>}
-          {!focus && <button type="button" className="icon-btn tool" aria-pressed={seeAi} aria-label="AI" title={seeAi ? kbd('隐藏 AI（⌥⌘A）') : kbd('显示 AI（⌥⌘A）：可以和笔记并排')} onClick={() => toggleSide('ai')}><Icon name="sparkle" /></button>}
+          <button type="button" className="icon-btn tool" aria-pressed={focus} aria-label={focus ? l('退出全屏阅读', 'Exit Focus Mode') : l('全屏阅读', 'Focus Mode')} title={focus ? l('退出全屏阅读（Esc）', 'Exit Focus Mode (Esc)') : kbd(l(`全屏阅读：只留论文（${FOCUS_KEY}）`, `Focus Mode (${FOCUS_KEY})`))} onClick={toggleFocus}><Icon name={focus ? 'shrink' : 'fit'} /></button>
+          {!focus && <button type="button" className="icon-btn tool" aria-pressed={seePanel} aria-label={l('笔记', 'Notes')} title={seePanel ? kbd(l('隐藏笔记（⌥⌘N）', 'Hide Notes (⌥⌘N)')) : kbd(l('显示笔记（⌥⌘N）', 'Show Notes (⌥⌘N)'))} onClick={() => toggleSide('panel')}><Icon name="notes" /></button>}
+          {!focus && <button type="button" className="icon-btn tool" aria-pressed={seeAi} aria-label="AI" title={seeAi ? kbd(l('隐藏 AI（⌥⌘A）', 'Hide AI (⌥⌘A)')) : kbd(l('显示 AI（⌥⌘A）：可以和笔记并排', 'Show AI (⌥⌘A): works side by side with notes'))} onClick={() => toggleSide('ai')}><Icon name="sparkle" /></button>}
         </div>
       </header>
 
       <div className="reader-body">
         {seeThumbs && !focus && (
-          <nav className={`thumbs tray ${left}`} style={left === 'pages' ? undefined : { flexBasis: Math.min(leftW, Math.max(LEFT_MIN, winW - MIN_STAGE_W)) }} aria-label={left === 'toc' ? '目录' : left === 'annos' ? '批注' : '页面缩略图'}>
-            {left !== 'pages' && <div className="panel-resize right" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" onPointerDown={(e) => (left === 'toc' ? startResize(e, tocW, setTocW, 'tocW', LEFT_MIN, LEFT_MAX, -1) : startResize(e, annosW, setAnnosW, 'annosW', LEFT_MIN, LEFT_MAX, -1))} />}
-            <div className="side-seg" role="group" aria-label="左边栏显示什么">
-              <button type="button" aria-pressed={left === 'pages'} onClick={() => pickSide('pages')}>页面</button>
-              {toc.length > 0 && <button type="button" aria-pressed={left === 'toc'} onClick={() => pickSide('toc')}>目录</button>}
-              <button type="button" aria-pressed={left === 'annos'} onClick={() => pickSide('annos')}>批注{annos.length ? ` · ${annos.length}` : ''}</button>
+          <nav className={`thumbs tray ${left}`} style={left === 'pages' ? undefined : { flexBasis: Math.min(leftW, Math.max(LEFT_MIN, winW - MIN_STAGE_W)) }} aria-label={left === 'toc' ? l('目录', 'Outline') : left === 'annos' ? l('批注', 'Annotations') : l('页面缩略图', 'Page thumbnails')}>
+            {left !== 'pages' && <div className="panel-resize right" role="separator" aria-orientation="vertical" aria-label={l('拖动调整宽度', 'Resize panel')} onPointerDown={(e) => (left === 'toc' ? startResize(e, tocW, setTocW, 'tocW', LEFT_MIN, LEFT_MAX, -1) : startResize(e, annosW, setAnnosW, 'annosW', LEFT_MIN, LEFT_MAX, -1))} />}
+            <div className="side-seg" role="group" aria-label={l('左边栏显示什么', 'Sidebar view')}>
+              <button type="button" aria-pressed={left === 'pages'} onClick={() => pickSide('pages')}>{l('页面', 'Pages')}</button>
+              {toc.length > 0 && <button type="button" aria-pressed={left === 'toc'} onClick={() => pickSide('toc')}>{l('目录', 'Outline')}</button>}
+              <button type="button" aria-pressed={left === 'annos'} onClick={() => pickSide('annos')}>{l('批注', 'Annotations')}{annos.length ? ` · ${annos.length}` : ''}</button>
             </div>
             {left === 'annos' ? (
               <AnnoList
@@ -1339,7 +1349,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                 onType={retype}
                 onRemove={(a) => void remove(a)}
                 onToNote={(a) => void toNote(a)}
-                onCopy={(a) => { void navigator.clipboard.writeText(a.target.quote.exact); toast({ text: '已复制' }) }}
+                onCopy={(a) => { void navigator.clipboard.writeText(a.target.quote.exact); toast({ text: l('已复制', 'Copied') }) }}
               />
             ) : doc && (left === 'toc' ? <Outline key={mode} items={toc} current={page} onGo={goOutline} /> : <Thumbnails doc={doc} current={page} marked={pagesWithNotes} onGo={goPage} />)}
           </nav>
@@ -1350,11 +1360,11 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
             <div className="findbar" role="search">
               <label className="filter">
                 <Icon name="search" size={16} />
-                <span className="sr">在文中查找</span>
+                <span className="sr">{l('在文中查找', 'Find in paper')}</span>
                 <input
                   ref={findInput}
                   type="text"
-                  placeholder="在文中查找"
+                  placeholder={l('在文中查找', 'Find in paper')}
                   value={find.query}
                   onChange={(e) => { setFind((f) => ({ ...f, query: e.target.value })); runFind(e.target.value) }}
                   onKeyDown={(e: ReactKeyboardEvent) => {
@@ -1365,51 +1375,51 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
                 />
               </label>
               <span className="find-count num" aria-live="polite">
-                {!find.query ? '' : find.state === FindState.PENDING ? '查找中…' : find.total ? `${find.current} / ${find.total}` : find.state === FindState.NOT_FOUND ? '没有找到' : ''}
+                {!find.query ? '' : find.state === FindState.PENDING ? l('查找中…', 'Searching…') : find.total ? `${find.current} / ${find.total}` : find.state === FindState.NOT_FOUND ? l('没有找到', 'No matches') : ''}
               </span>
-              <button type="button" className="icon-btn tool" aria-label="上一个" title={kbd('上一个（⇧↩）')} disabled={!find.total} onClick={() => runFind(find.query, true, true)}><Icon name="up" size={16} /></button>
-              <button type="button" className="icon-btn tool" aria-label="下一个" title={kbd('下一个（↩）')} disabled={!find.total} onClick={() => runFind(find.query, true)}><Icon name="down" size={16} /></button>
-              <button type="button" className="icon-btn tool" aria-label="关闭查找" onClick={closeFind}><Icon name="close" size={16} /></button>
+              <button type="button" className="icon-btn tool" aria-label={l('上一个', 'Previous')} title={kbd(l('上一个（⇧↩）', 'Previous (⇧↩)'))} disabled={!find.total} onClick={() => runFind(find.query, true, true)}><Icon name="up" size={16} /></button>
+              <button type="button" className="icon-btn tool" aria-label={l('下一个', 'Next')} title={kbd(l('下一个（↩）', 'Next (↩)'))} disabled={!find.total} onClick={() => runFind(find.query, true)}><Icon name="down" size={16} /></button>
+              <button type="button" className="icon-btn tool" aria-label={l('关闭查找', 'Close find')} onClick={closeFind}><Icon name="close" size={16} /></button>
             </div>
           )}
           {error && (
             <div className="reader-error card">
               <b>{error}</b>
-              {error === MISSING ? (
+              {error === missingText() ? (
                 <>
-                  <p className="hint">批注和笔记都还在。选回同一个文件，批注会照原样显示。</p>
-                  <button type="button" className="btn btn-p" onClick={() => void relink()}>重新选择 PDF…</button>
+                  <p className="hint">{l('批注和笔记都还在。选回同一个文件，批注会照原样显示。', 'Your annotations and notes are safe. Re-link the same PDF to restore them in place.')}</p>
+                  <button type="button" className="btn btn-p" onClick={() => void relink()}>{l('重新选择 PDF…', 'Locate PDF…')}</button>
                 </>
               ) : isWeb ? null : (
-                <button type="button" className="btn" onClick={() => void api.library.openFile(paper.id)}><Icon name="open" size={16} />用其他程序打开</button>
+                <button type="button" className="btn" onClick={() => void api.library.openFile(paper.id)}><Icon name="open" size={16} />{l('用其他程序打开', 'Open With Another App')}</button>
               )}
             </div>
           )}
-          {!doc && !error && <div className="reader-loading" aria-live="polite"><Spinner />正在打开</div>}
-          {doc && <ReaderToolbar tool={hand ? 'hand' : tool} color={activeAnno?.color ?? lastColor} colorFor={activeAnno ? '这条批注' : null} onTool={chooseTool} onColor={(c) => { pickColor(c); if (activeAnno) recolor(activeAnno, c) }} />}
-          <div ref={pdfScrollRef} className={`reader-scroll${hand ? ' hand' : ''}${panning ? ' panning' : ''}${tool === 'highlight' || tool === 'underline' ? ' marking' : ''}`} style={mode === 'html' ? { display: 'none' } : undefined} tabIndex={0} aria-label="论文页面" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu} onMouseOver={onLinkOver} onMouseOut={onLinkOut} onScroll={() => { if (ctx) setCtx(null); if (peek) setPeek(null) }}>
+          {!doc && !error && <div className="reader-loading" aria-live="polite"><Spinner />{l('正在打开', 'Opening')}</div>}
+          {doc && <ReaderToolbar tool={hand ? 'hand' : tool} color={activeAnno?.color ?? lastColor} colorFor={activeAnno ? l('这条批注', 'this annotation') : null} onTool={chooseTool} onColor={(c) => { pickColor(c); if (activeAnno) recolor(activeAnno, c) }} />}
+          <div ref={pdfScrollRef} className={`reader-scroll${hand ? ' hand' : ''}${panning ? ' panning' : ''}${tool === 'highlight' || tool === 'underline' ? ' marking' : ''}`} style={mode === 'html' ? { display: 'none' } : undefined} tabIndex={0} aria-label={l('论文页面', 'Paper pages')} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu} onMouseOver={onLinkOver} onMouseOut={onLinkOut} onScroll={() => { if (ctx) setCtx(null); if (peek) setPeek(null) }}>
             <div ref={viewerRef} className="pdfViewer" />
             {mode === 'pdf' && floats}
           </div>
           {arxivId && (
-            <div ref={htmlScrollRef} className={`reader-scroll${hand ? ' hand' : ''}${panning ? ' panning' : ''}${tool === 'highlight' || tool === 'underline' ? ' marking' : ''}` + ' reader-html'} style={mode === 'pdf' ? { display: 'none' } : undefined} tabIndex={0} aria-label="论文网页版" onPointerDown={onPointerDown} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu} onScroll={() => { if (ctx) setCtx(null) }}>
+            <div ref={htmlScrollRef} className={`reader-scroll${hand ? ' hand' : ''}${panning ? ' panning' : ''}${tool === 'highlight' || tool === 'underline' ? ' marking' : ''}` + ' reader-html'} style={mode === 'pdf' ? { display: 'none' } : undefined} tabIndex={0} aria-label={l('论文网页版', 'HTML version')} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu} onScroll={() => { if (ctx) setCtx(null) }}>
               <div ref={htmlHostRef} />
               {mode === 'html' && floats}
-              {mode === 'html' && htmlBusy && <div className="reader-loading" aria-live="polite"><Spinner />正在打开网页版</div>}
+              {mode === 'html' && htmlBusy && <div className="reader-loading" aria-live="polite"><Spinner />{l('正在打开网页版', 'Loading HTML view')}</div>}
             </div>
           )}
         </div>
 
         {seePanel && !focus && (
-          <aside className="reader-panel notes" style={{ flexBasis: Math.min(panelW, sideCap) } as CSSProperties} aria-label="笔记">
-            <div className="panel-resize" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" onPointerDown={(e) => startResize(e, panelW, setPanelW, 'panelW', 260)} />
+          <aside className="reader-panel notes" style={{ flexBasis: Math.min(panelW, sideCap) } as CSSProperties} aria-label={l('笔记', 'Notes')}>
+            <div className="panel-resize" role="separator" aria-orientation="vertical" aria-label={l('拖动调整宽度', 'Resize panel')} onPointerDown={(e) => startResize(e, panelW, setPanelW, 'panelW', 260)} />
             {noteView}
           </aside>
         )}
 
         {seeAi && !focus && (
           <aside className="reader-panel" style={{ flexBasis: Math.min(aiW, sideCap) } as CSSProperties} aria-label="AI">
-            <div className="panel-resize" role="separator" aria-orientation="vertical" aria-label="拖动调整宽度" onPointerDown={(e) => startResize(e, aiW, setAiW, 'aiW', 280)} />
+            <div className="panel-resize" role="separator" aria-orientation="vertical" aria-label={l('拖动调整宽度', 'Resize panel')} onPointerDown={(e) => startResize(e, aiW, setAiW, 'aiW', 280)} />
             {aiView}
           </aside>
         )}
@@ -1466,6 +1476,8 @@ function AnnotationCard({ a, at, focus, onComment, onColor, onType, onRemove, on
   onClose: () => void
   onToNote: () => void
 }) {
+  const l = useL()
+  const { locale } = useLocale()
   const [text, setText] = useState(a.comment ?? '')
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -1475,13 +1487,13 @@ function AnnotationCard({ a, at, focus, onComment, onColor, onType, onRemove, on
     if (text !== (a.comment ?? '')) onComment(text)
   }
   return (
-    <div className="reader-float anno-card" style={{ left: at.x, top: at.y + 8 } as CSSProperties} role="dialog" aria-label="批注">
+    <div className="reader-float anno-card" style={{ left: at.x, top: at.y + 8 } as CSSProperties} role="dialog" aria-label={l('批注', 'Annotation')}>
       <label className="anno-card-note">
-        <span className="sr">批注内容</span>
+        <span className="sr">{l('批注内容', 'Note text')}</span>
         <textarea
           ref={ref}
           rows={2}
-          placeholder={kbd('写点什么…（⌘↩ 保存）')}
+          placeholder={kbd(l('写点什么…（⌘↩ 保存）', 'Add a note… (⌘↩ to save)'))}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onBlur={save}
@@ -1492,16 +1504,17 @@ function AnnotationCard({ a, at, focus, onComment, onColor, onType, onRemove, on
         />
       </label>
       <div className="anno-card-row">
-        <div className="seg-s" role="radiogroup" aria-label="标注样式">
-          <button type="button" role="radio" aria-checked={a.type === 'highlight'} aria-label="高亮" title="改成高亮" onClick={() => onType('highlight')}><Icon name="highlight" size={14} /></button>
-          <button type="button" role="radio" aria-checked={a.type === 'underline'} aria-label="下划线" title="改成下划线" onClick={() => onType('underline')}><Icon name="underline" size={14} /></button>
+        <div className="seg-s" role="radiogroup" aria-label={l('标注样式', 'Annotation style')}>
+          <button type="button" role="radio" aria-checked={a.type === 'highlight'} aria-label={l('高亮', 'Highlight')} title={l('改成高亮', 'Switch to Highlight')} onClick={() => onType('highlight')}><Icon name="highlight" size={14} /></button>
+          <button type="button" role="radio" aria-checked={a.type === 'underline'} aria-label={l('下划线', 'Underline')} title={l('改成下划线', 'Switch to Underline')} onClick={() => onType('underline')}><Icon name="underline" size={14} /></button>
         </div>
-        {COLORS.map((c) => (
-          <button key={c.id} type="button" className={`swatch swatch-s sw-${c.id}`} aria-label={a.type === 'note' ? `涂成${c.label}` : c.label} title={a.type === 'note' ? `涂成${c.label}高亮` : c.label} aria-pressed={a.type !== 'note' && a.color === c.id} onClick={() => onColor(c.id)} />
-        ))}
+        {COLORS.map((c) => {
+          const cl = colorLabel(c, locale)
+          return <button key={c.id} type="button" className={`swatch swatch-s sw-${c.id}`} aria-label={a.type === 'note' ? l(`涂成${cl}`, `Highlight ${cl}`) : cl} title={a.type === 'note' ? l(`涂成${cl}高亮`, `Highlight ${cl}`) : cl} aria-pressed={a.type !== 'note' && a.color === c.id} onClick={() => onColor(c.id)} />
+        })}
         <span className="grow" />
-        <button type="button" className="link" onClick={onToNote}>摘到笔记</button>
-        <button type="button" className="icon-btn tool" aria-label="删除批注" title="删除批注" onClick={onRemove}><Icon name="trash" size={16} /></button>
+        <button type="button" className="link" onClick={onToNote}>{l('摘到笔记', 'Excerpt to Note')}</button>
+        <button type="button" className="icon-btn tool" aria-label={l('删除批注', 'Delete annotation')} title={l('删除批注', 'Delete annotation')} onClick={onRemove}><Icon name="trash" size={16} /></button>
       </div>
     </div>
   )

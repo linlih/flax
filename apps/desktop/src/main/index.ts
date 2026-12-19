@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { cp, mkdir, rename, rm } from 'node:fs/promises'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, Notification, protocol, safeStorage, shell, type MenuItemConstructorOptions } from 'electron'
-import { auditLibraryFiles, DiagnosticLog, formatDiagnosticReport, IDENTIFY_IMAGES_MAX, IDENTIFY_TEXT_MAX, Library, LibraryTooNewError, resetDeviceIdentity, TAG_COLORS, toBibTeX, toRIS, type AnnotationPatch, type NewAnnotation, type PageImage, type PaperMeta, type PaperPatch, type ReadingPosition, type TagColor } from '@flax/core'
+import { auditLibraryFiles, DiagnosticLog, formatDiagnosticReport, IDENTIFY_IMAGES_MAX, IDENTIFY_TEXT_MAX, Library, LibraryTooNewError, resetDeviceIdentity, resolveLocale, TAG_COLORS, toBibTeX, toRIS, tr, type AnnotationPatch, type NewAnnotation, type PageImage, type PaperMeta, type PaperPatch, type ReadingPosition, type TagColor } from '@flax/core'
 import type { ImportNotice, LibrarySnapshot, MenuCommand, SyncConnect } from '../shared/api'
 import { createAiContextProvider } from './aiContext'
 import { AutoBackupManager, createFileLogSink } from './reliability'
@@ -12,6 +12,7 @@ import { Importer } from './importer'
 import { createNet } from './net'
 import { createHandler, SCHEME, SCHEME_PRIVILEGES } from './protocol'
 import { createAppearance } from './appearance'
+import { createLanguage } from './language'
 import { AiService, importConversationFiles } from './ai/service'
 import { AiSettings } from './ai/settings'
 import { AppleTranslator } from './ai/apple'
@@ -50,7 +51,13 @@ function moveLegacyData(): boolean {
     migrateLegacyDataDir(join(app.getPath('appData'), 'Paper'), defaultDataDir)
     return true
   } catch (e) {
-    dialog.showErrorBox('没能搬动资料文件夹', `${e instanceof Error ? e.message : String(e)}\n\n原来的资料还在 ${join(app.getPath('appData'), 'Paper')}，没有删除。`)
+    dialog.showErrorBox(
+      m('没能搬动资料文件夹', 'Could not move library folder'),
+      m(
+        `${e instanceof Error ? e.message : String(e)}\n\n原来的资料还在 ${join(app.getPath('appData'), 'Paper')}，没有删除。`,
+        `${e instanceof Error ? e.message : String(e)}\n\nYour existing data is still at ${join(app.getPath('appData'), 'Paper')} and was not deleted.`
+      )
+    )
     return false
   }
 }
@@ -58,6 +65,8 @@ function moveLegacyData(): boolean {
 let win: BrowserWindow | null = null
 let updater: Updater | null = null
 let appearance!: ReturnType<typeof createAppearance>
+let language: ReturnType<typeof createLanguage> | null = null
+const m = (zh: string, en: string): string => tr(language ? language.locale() : resolveLocale('system', [app.getLocale()]), zh, en)
 let connector: ConnectorService | null = null
 
 // 打包后只开一个 Flax（两个进程同时写一个资料库会出问题；Windows 上点 flax:// 链接也会再启动一个）。
@@ -93,19 +102,22 @@ async function findDataDir(): Promise<boolean> {
     app.focus({ steal: true })
     const r = await dialog.showMessageBox({
       type: 'warning',
-      message: '找不到资料文件夹',
-      detail: `${dataDir}\n\n如果它在移动硬盘或网络位置上，接上后点"再试一次"。也可以选另一个 ${app.name} 资料文件夹。`,
-      buttons: ['再试一次', '选择文件夹…', '退出'],
+      message: m('找不到资料文件夹', 'Library folder not found'),
+      detail: m(
+        `${dataDir}\n\n如果它在移动硬盘或网络位置上，接上后点"再试一次"。也可以选另一个 ${app.name} 资料文件夹。`,
+        `${dataDir}\n\nIf it is on an external drive or network volume, reconnect it and click "Try Again", or pick another ${app.name} library folder.`
+      ),
+      buttons: [m('再试一次', 'Try Again'), m('选择文件夹…', 'Choose Folder…'), m('退出', 'Quit')],
       defaultId: 0,
       cancelId: 2
     })
     if (r.response === 2) return false
     if (r.response === 1) {
-      const pick = await dialog.showOpenDialog({ title: `选择 ${app.name} 资料文件夹`, buttonLabel: '用这个文件夹', properties: ['openDirectory'] })
+      const pick = await dialog.showOpenDialog({ title: m(`选择 ${app.name} 资料文件夹`, `Select ${app.name} Library Folder`), buttonLabel: m('用这个文件夹', 'Use This Folder'), properties: ['openDirectory'] })
       const dir = pick.filePaths[0]
       if (pick.canceled || !dir) continue
       if (!existsSync(join(dir, 'library.sqlite'))) {
-        await dialog.showMessageBox({ type: 'info', message: '这个文件夹不是 Flax 资料文件夹', detail: '里面没有 library.sqlite。' })
+        await dialog.showMessageBox({ type: 'info', message: m('这个文件夹不是 Flax 资料文件夹', 'Not a Flax library folder'), detail: m('里面没有 library.sqlite。', 'library.sqlite was not found in this folder.') })
         continue
       }
       dataDir = dir
@@ -252,6 +264,9 @@ function setup(): void {
 
   handle('app:appearance', () => appearance.get())
   handle('app:setAppearance', (v) => appearance.set(v))
+  handle('app:language', () => language!.get())
+  handle('app:locale', () => language!.locale())
+  handle('app:setLanguage', (v) => language!.set(v))
   handle('app:info', () => ({ version: app.getVersion(), dataDir }))
   handle('app:updateState', () => updater?.get() ?? { kind: 'idle' })
   handle('app:checkUpdate', () => updater?.check(true) ?? { kind: 'dev', manual: true })
@@ -264,21 +279,22 @@ function setup(): void {
   // 换资料文件夹：选一个空文件夹就把资料搬过去（拷完原来的移到废纸篓），选一个已有的 Flax 资料文件夹就改用它（原来的不动）。然后重启
   handle('app:moveData', async () => {
     if (!win) return false
-    const r = await dialog.showOpenDialog(win, { title: '选择新的资料文件夹', message: '选一个空文件夹把资料搬过去，或者选一个已有的 Flax 资料文件夹', buttonLabel: '用这个文件夹', properties: ['openDirectory', 'createDirectory'] })
+    const r = await dialog.showOpenDialog(win, { title: m('选择新的资料文件夹', 'Choose New Library Folder'), message: m('选一个空文件夹把资料搬过去，或者选一个已有的 Flax 资料文件夹', 'Select an empty folder to move data into, or an existing Flax library folder'), buttonLabel: m('用这个文件夹', 'Use This Folder'), properties: ['openDirectory', 'createDirectory'] })
     const target = r.filePaths[0]
     if (r.canceled || !target) return false
     const kind = targetKind(dataDir, target)
     if (kind === 'same') return false
-    if (kind === 'inside') throw new Error('不能放在现在的资料文件夹里面。')
-    if (kind === 'other') throw new Error('这个文件夹里已经有别的文件。请选一个空文件夹（可以在选择窗口里新建），或者一个已有的 Flax 资料文件夹。')
+    if (kind === 'inside') throw new Error(m('不能放在现在的资料文件夹里面。', 'Cannot place inside the current library folder.'))
+    if (kind === 'other') throw new Error(m('这个文件夹里已经有别的文件。请选一个空文件夹（可以在选择窗口里新建），或者一个已有的 Flax 资料文件夹。', 'This folder already contains other files. Choose an empty folder or an existing Flax library folder.'))
     const move = kind === 'empty'
+    const bin = process.platform === 'darwin' ? m('废纸篓', 'Trash') : m('回收站', 'Recycle Bin')
     const ok = await dialog.showMessageBox(win, {
       type: 'question',
-      message: move ? '把资料搬到这个文件夹？' : '改用这个文件夹里的资料库？',
+      message: move ? m('把资料搬到这个文件夹？', 'Move library to this folder?') : m('改用这个文件夹里的资料库？', 'Switch to the library in this folder?'),
       detail: move
-        ? `论文、批注、笔记和设置会拷到：\n${target}\n\n拷好后原来的文件夹移到${process.platform === 'darwin' ? '废纸篓' : '回收站'}，${app.name} 会重新打开。`
-        : `那里已经有一个 ${app.name} 资料库，切换后打开的是它。现在的资料留在原处，不会改动：\n${dataDir}\n\n${app.name} 会重新打开。`,
-      buttons: [move ? '搬过去' : '改用它', '取消'],
+        ? m(`论文、批注、笔记和设置会拷到：\n${target}\n\n拷好后原来的文件夹移到${bin}，${app.name} 会重新打开。`, `Papers, annotations, notes, and settings will be copied to:\n${target}\n\nAfter copying, the old folder will be moved to ${bin} and ${app.name} will relaunch.`)
+        : m(`那里已经有一个 ${app.name} 资料库，切换后打开的是它。现在的资料留在原处，不会改动：\n${dataDir}\n\n${app.name} 会重新打开。`, `An existing ${app.name} library was found there and will be opened instead. Current data stays untouched at:\n${dataDir}\n\n${app.name} will relaunch.`),
+      buttons: [move ? m('搬过去', 'Move') : m('改用它', 'Switch'), m('取消', 'Cancel')],
       defaultId: 0,
       cancelId: 1
     })
@@ -291,7 +307,7 @@ function setup(): void {
         await copyData(dataDir, target)
       } catch (e) {
         // 拷失败：原来的资料没动，重新打开还用原来的
-        await dialog.showMessageBox(win, { type: 'error', message: '搬资料失败', detail: `${e instanceof Error ? e.message : String(e)}\n\n原来的资料没有改动。${app.name} 会重新打开。` })
+        await dialog.showMessageBox(win, { type: 'error', message: m('搬资料失败', 'Failed to move library'), detail: m(`${e instanceof Error ? e.message : String(e)}\n\n原来的资料没有改动。${app.name} 会重新打开。`, `${e instanceof Error ? e.message : String(e)}\n\nOriginal data was not modified. ${app.name} will relaunch.`) })
         app.relaunch()
         app.exit(0)
         return false
@@ -308,19 +324,22 @@ function setup(): void {
   // 从备份恢复：现在的资料先整体挪到资料文件夹旁边的"恢复前"文件夹（不删任何东西），再把备份拷进来，然后重启
   handle('app:restore', async () => {
     if (!win) return false
-    const r = await dialog.showOpenDialog(win, { title: '选择一个 Flax 备份文件夹', buttonLabel: '从这个备份恢复', properties: ['openDirectory'] })
+    const r = await dialog.showOpenDialog(win, { title: m('选择一个 Flax 备份文件夹', 'Select a Flax Backup Folder'), buttonLabel: m('从这个备份恢复', 'Restore from Backup'), properties: ['openDirectory'] })
     const src = r.filePaths[0]
     if (r.canceled || !src) return false
-    if (!existsSync(join(src, 'library.sqlite'))) throw new Error('这个文件夹不是 Flax 的备份：里面没有 library.sqlite。')
-    if (src === dataDir) throw new Error('这就是现在用的资料文件夹。')
+    if (!existsSync(join(src, 'library.sqlite'))) throw new Error(m('这个文件夹不是 Flax 的备份：里面没有 library.sqlite。', 'This folder is not a Flax backup: library.sqlite is missing.'))
+    if (src === dataDir) throw new Error(m('这就是现在用的资料文件夹。', 'This is already the active library folder.'))
     const d = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
-    const aside = `${dataDir} 恢复前 ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
+    const aside = `${dataDir} ${m('恢复前', 'before-restore')} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
     const ok = await dialog.showMessageBox(win, {
       type: 'warning',
-      message: '用这个备份替换现在的资料库？',
-      detail: `现在的论文、批注和笔记会先挪到旁边的文件夹，不会删除：\n${aside}\n\n恢复后 ${app.name} 会重新打开。API Key 保留现在的。${sync?.enabled ? '\n\n同步开着：恢复回来的内容会同步到其他设备，盖掉备份之后在那些设备上做的修改。' : ''}`,
-      buttons: ['恢复', '取消'],
+      message: m('用这个备份替换现在的资料库？', 'Replace current library with this backup?'),
+      detail: m(
+        `现在的论文、批注和笔记会先挪到旁边的文件夹，不会删除：\n${aside}\n\n恢复后 ${app.name} 会重新打开。API Key 保留现在的。${sync?.enabled ? '\n\n同步开着：恢复回来的内容会同步到其他设备，盖掉备份之后在那些设备上做的修改。' : ''}`,
+        `Current papers, annotations, and notes will be moved aside (not deleted) to:\n${aside}\n\n${app.name} will relaunch after restore. API keys remain unchanged.${sync?.enabled ? '\n\nSync is enabled: restored data will sync to other devices and overwrite edits made after the backup.' : ''}`
+      ),
+      buttons: [m('恢复', 'Restore'), m('取消', 'Cancel')],
       defaultId: 1,
       cancelId: 1
     })
@@ -349,7 +368,7 @@ function setup(): void {
       // 中途出错：把拷了一半的删掉（只删拷进来的，原来的那些已经挪到旁边了），再把原来的挪回来
       for (const name of items) if (moved.includes(name) || !had.includes(name)) await rm(join(dataDir, name), { recursive: true, force: true }).catch(() => {})
       for (const name of moved) await rename(join(aside, name), join(dataDir, name)).catch((err: unknown) => console.error('restore rollback:', err))
-      await dialog.showMessageBox(win, { type: 'error', message: '恢复失败', detail: `${e instanceof Error ? e.message : String(e)}\n\n现在的资料没有改动。${app.name} 会重新打开。` })
+      await dialog.showMessageBox(win, { type: 'error', message: m('恢复失败', 'Restore failed'), detail: m(`${e instanceof Error ? e.message : String(e)}\n\n现在的资料没有改动。${app.name} 会重新打开。`, `${e instanceof Error ? e.message : String(e)}\n\nCurrent data was not modified. ${app.name} will relaunch.`) })
       app.relaunch()
       app.exit(0)
       return false
@@ -361,12 +380,12 @@ function setup(): void {
   // 备份：数据库用 VACUUM INTO 拷一份一致的快照（AI 对话也在里面），再复制 PDF、笔记和偏好；Key 是本机加密的，不备份
   handle('app:backup', async () => {
     if (!win) return null
-    const r = await dialog.showOpenDialog(win, { title: '选择备份放在哪里', buttonLabel: '备份到这里', properties: ['openDirectory', 'createDirectory'] })
+    const r = await dialog.showOpenDialog(win, { title: m('选择备份放在哪里', 'Choose Backup Destination'), buttonLabel: m('备份到这里', 'Back Up Here'), properties: ['openDirectory', 'createDirectory'] })
     if (r.canceled || !r.filePaths[0]) return null
     const d = new Date()
     const pad = (n: number) => String(n).padStart(2, '0')
-    const target = join(r.filePaths[0], `${app.name} 备份 ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}`)
-    if (existsSync(target)) throw new Error('那里已经有一个同名的备份了，过一分钟再试。')
+    const target = join(r.filePaths[0], `${app.name} ${m('备份', 'Backup')} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}`)
+    if (existsSync(target)) throw new Error(m('那里已经有一个同名的备份了，过一分钟再试。', 'A backup with that name already exists there. Try again in a minute.'))
     await mkdir(target, { recursive: true })
     db.exec(`VACUUM INTO '${join(target, 'library.sqlite').replace(/'/g, "''")}'`)
     // 备份不带这台设备的 id 和同步进度：恢复到哪台电脑上都是一台新设备，不会和这台抢同一个名字
@@ -399,13 +418,13 @@ function setup(): void {
   })
   handle('library:pickAndImport', async () => {
     if (!win) return
-    const r = await dialog.showOpenDialog(win, { title: '选择 PDF', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+    const r = await dialog.showOpenDialog(win, { title: m('选择 PDF', 'Select PDFs'), properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }] })
     if (!r.canceled) await importer.importPaths(r.filePaths)
   })
   // 从 Zotero 等导入：读 BibTeX，PDF 按 file 字段一起导进来
   handle('library:importBibTeX', async () => {
     if (!win) return
-    const r = await dialog.showOpenDialog(win, { title: '选择 BibTeX 文件', message: '在 Zotero 里：文件 › 导出文献库…，格式选 BibTeX，勾选"导出文件"', properties: ['openFile'], filters: [{ name: 'BibTeX', extensions: ['bib', 'bibtex', 'txt'] }] })
+    const r = await dialog.showOpenDialog(win, { title: m('选择 BibTeX 文件', 'Select BibTeX File'), message: m('在 Zotero 里：文件 › 导出文献库…，格式选 BibTeX，勾选"导出文件"', 'In Zotero: File › Export Library…, choose BibTeX and check "Export Files"'), properties: ['openFile'], filters: [{ name: 'BibTeX', extensions: ['bib', 'bibtex', 'txt'] }] })
     if (r.canceled || !r.filePaths[0]) return
     const result = await importer.importBibTeX(readFileSync(r.filePaths[0], 'utf8'))
     send('library:notice', { kind: 'bib_done', ...result } satisfies ImportNotice)
@@ -417,7 +436,7 @@ function setup(): void {
     const papers = library.listPapers().filter((p) => !want || want.has(p.id))
     if (!papers.length) return false
     const ris = format === 'ris'
-    const r = await dialog.showSaveDialog(win, { title: '导出参考文献', defaultPath: `${papers.length === 1 ? papers[0]!.title.slice(0, 60).replace(/[/\\:*?"<>|]/g, ' ') : 'Flax 文献'}.${ris ? 'ris' : 'bib'}`, filters: [ris ? { name: 'RIS', extensions: ['ris'] } : { name: 'BibTeX', extensions: ['bib'] }] })
+    const r = await dialog.showSaveDialog(win, { title: m('导出参考文献', 'Export Citations'), defaultPath: `${papers.length === 1 ? papers[0]!.title.slice(0, 60).replace(/[/\\:*?"<>|]/g, ' ') : m('Flax 文献', 'Flax Library')}.${ris ? 'ris' : 'bib'}`, filters: [ris ? { name: 'RIS', extensions: ['ris'] } : { name: 'BibTeX', extensions: ['bib'] }] })
     if (r.canceled || !r.filePath) return false
     writeFileSync(r.filePath, ris ? toRIS(papers) : toBibTeX(papers))
     return true
@@ -448,12 +467,12 @@ function setup(): void {
     const trash = library.listTrash()
     const want = ids.length ? trash.filter((p) => ids.includes(p.id)) : trash
     if (!want.length) return false
-    const bin = process.platform === 'darwin' ? '废纸篓' : '回收站'
+    const bin = process.platform === 'darwin' ? m('废纸篓', 'Trash') : m('回收站', 'Recycle Bin')
     const ok = await dialog.showMessageBox(win, {
       type: 'warning',
-      message: want.length === 1 ? `永久删除"${want[0]!.title}"？` : `永久删除这 ${want.length} 篇论文？`,
-      detail: `论文的信息和批注在所有设备上都会删除，不能恢复。PDF 文件会移到系统的${bin}。写过的笔记不受影响。`,
-      buttons: ['永久删除', '取消'],
+      message: want.length === 1 ? m(`永久删除"${want[0]!.title}"？`, `Permanently delete "${want[0]!.title}"?`) : m(`永久删除这 ${want.length} 篇论文？`, `Permanently delete ${want.length} papers?`),
+      detail: m(`论文的信息和批注在所有设备上都会删除，不能恢复。PDF 文件会移到系统的${bin}。写过的笔记不受影响。`, `Paper metadata and annotations will be deleted across all devices and cannot be undone. PDF files will be moved to ${bin}. Existing notes are not affected.`),
+      buttons: [m('永久删除', 'Delete Permanently'), m('取消', 'Cancel')],
       defaultId: 1,
       cancelId: 1
     })
@@ -482,7 +501,7 @@ function setup(): void {
   })
   handle('library:relink', async (id) => {
     if (!win) return 'cancel'
-    const r = await dialog.showOpenDialog(win, { title: '重新选择这篇论文的 PDF', properties: ['openFile'], filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+    const r = await dialog.showOpenDialog(win, { title: m('重新选择这篇论文的 PDF', 'Relink PDF for This Paper'), properties: ['openFile'], filters: [{ name: 'PDF', extensions: ['pdf'] }] })
     if (r.canceled || !r.filePaths[0]) return 'cancel'
     return importer.relink(str(id, 'id'), r.filePaths[0])
   })
@@ -574,7 +593,7 @@ function setup(): void {
   handle('sync:reconcile', () => syncSvc.reconcile())
   handle('sync:pickFolder', async () => {
     if (!win) return null
-    const r = await dialog.showOpenDialog(win, { title: '选择同步文件夹', message: '比如 Dropbox、OneDrive 或 iCloud 云盘里的一个文件夹。Flax 会在里面建一个 Flax 文件夹。', buttonLabel: '用这个文件夹', properties: ['openDirectory', 'createDirectory'] })
+    const r = await dialog.showOpenDialog(win, { title: m('选择同步文件夹', 'Choose Sync Folder'), message: m('比如 Dropbox、OneDrive 或 iCloud 云盘里的一个文件夹。Flax 会在里面建一个 Flax 文件夹。', 'For example a folder inside Dropbox, OneDrive, or iCloud Drive. Flax will create a Flax subfolder inside it.'), buttonLabel: m('用这个文件夹', 'Use This Folder'), properties: ['openDirectory', 'createDirectory'] })
     return r.canceled ? null : (r.filePaths[0] ?? null)
   })
   app.on('browser-window-focus', () => syncSvc.focused())
@@ -634,9 +653,9 @@ function setup(): void {
     })
     if (!win) return { savedPath: null, text }
     const pick = await dialog.showSaveDialog(win, {
-      title: '导出诊断报告',
+      title: m('导出诊断报告', 'Export Diagnostic Report'),
       defaultPath: `flax-diagnostics-${new Date().toISOString().slice(0, 10)}.md`,
-      filters: [{ name: 'Markdown / 文本', extensions: ['md', 'txt'] }]
+      filters: [{ name: m('Markdown / 文本', 'Markdown / Text'), extensions: ['md', 'txt'] }]
     })
     if (pick.canceled || !pick.filePath) return { savedPath: null, text }
     writeFileSync(pick.filePath, text, 'utf8')
@@ -827,16 +846,16 @@ function setMenu(): void {
     if (!win) createWindow()
     win?.webContents.send('app:menu', c)
   }
-  const settings: MenuItemConstructorOptions = { label: '设置…', accelerator: 'CmdOrCtrl+,', click: cmd('settings') }
-  const checkUpdate: MenuItemConstructorOptions = { label: '检查更新…', click: () => { if (!win) createWindow(); updater?.check(true) } }
+  const settings: MenuItemConstructorOptions = { label: m('设置…', 'Settings…'), accelerator: 'CmdOrCtrl+,', click: cmd('settings') }
+  const checkUpdate: MenuItemConstructorOptions = { label: m('检查更新…', 'Check for Updates…'), click: () => { if (!win) createWindow(); updater?.check(true) } }
   const fileItems: MenuItemConstructorOptions[] = [
-    { label: '导入 PDF…', accelerator: 'CmdOrCtrl+O', click: cmd('importPdf') },
-    { label: '通过 DOI 或 arXiv 链接添加…', accelerator: 'Shift+CmdOrCtrl+O', click: cmd('addLink') },
-    { label: '从 Zotero 或 BibTeX 导入…', click: cmd('importBib') },
-    { label: '新建笔记', accelerator: 'CmdOrCtrl+N', click: cmd('newNote') },
+    { label: m('导入 PDF…', 'Import PDFs…'), accelerator: 'CmdOrCtrl+O', click: cmd('importPdf') },
+    { label: m('通过 DOI 或 arXiv 链接添加…', 'Add via DOI or arXiv Link…'), accelerator: 'Shift+CmdOrCtrl+O', click: cmd('addLink') },
+    { label: m('从 Zotero 或 BibTeX 导入…', 'Import from Zotero or BibTeX…'), click: cmd('importBib') },
+    { label: m('新建笔记', 'New Note'), accelerator: 'CmdOrCtrl+N', click: cmd('newNote') },
     { type: 'separator' },
-    { label: '导出全部为 BibTeX…', click: cmd('exportBib') },
-    { label: '导出全部为 RIS…', click: cmd('exportRis') }
+    { label: m('导出全部为 BibTeX…', 'Export All as BibTeX…'), click: cmd('exportBib') },
+    { label: m('导出全部为 RIS…', 'Export All as RIS…'), click: cmd('exportRis') }
   ]
   // macOS 有应用菜单（关于、设置、服务、隐藏）；Windows 没有，设置和退出放进"文件"
   const head: MenuItemConstructorOptions[] = isMac
@@ -844,72 +863,81 @@ function setMenu(): void {
         {
           label: app.name,
           submenu: [
-            { role: 'about', label: `关于 ${app.name}` },
+            { role: 'about', label: m(`关于 ${app.name}`, `About ${app.name}`) },
             checkUpdate,
             { type: 'separator' },
             settings,
             { type: 'separator' },
-            { role: 'services', label: '服务' },
+            { role: 'services', label: m('服务', 'Services') },
             { type: 'separator' },
-            { role: 'hide', label: `隐藏 ${app.name}` },
-            { role: 'hideOthers', label: '隐藏其他' },
-            { role: 'unhide', label: '全部显示' },
+            { role: 'hide', label: m(`隐藏 ${app.name}`, `Hide ${app.name}`) },
+            { role: 'hideOthers', label: m('隐藏其他', 'Hide Others') },
+            { role: 'unhide', label: m('全部显示', 'Show All') },
             { type: 'separator' },
-            { role: 'quit', label: `退出 ${app.name}` }
+            { role: 'quit', label: m(`退出 ${app.name}`, `Quit ${app.name}`) }
           ]
         },
-        { label: '文件', submenu: [...fileItems, { type: 'separator' }, { role: 'close', label: '关闭窗口' }] }
+        { label: m('文件', 'File'), submenu: [...fileItems, { type: 'separator' }, { role: 'close', label: m('关闭窗口', 'Close Window') }] }
       ]
-    : [{ label: '文件', submenu: [...fileItems, { type: 'separator' }, settings, { type: 'separator' }, { role: 'quit', label: '退出' }] }]
+    : [{ label: m('文件', 'File'), submenu: [...fileItems, { type: 'separator' }, settings, { type: 'separator' }, { role: 'quit', label: m('退出', 'Exit') }] }]
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...head,
     {
-      label: '编辑',
+      label: m('编辑', 'Edit'),
       submenu: [
-        { role: 'undo', label: '撤销' },
-        { role: 'redo', label: '重做' },
+        { role: 'undo', label: m('撤销', 'Undo') },
+        { role: 'redo', label: m('重做', 'Redo') },
         { type: 'separator' },
-        { role: 'cut', label: '剪切' },
-        { role: 'copy', label: '拷贝' },
-        { role: 'paste', label: '粘贴' },
-        ...(isMac ? [{ role: 'pasteAndMatchStyle' as const, label: '粘贴并匹配样式' }] : []),
-        { role: 'delete', label: '删除' },
-        { role: 'selectAll', label: '全选' }
+        { role: 'cut', label: m('剪切', 'Cut') },
+        { role: 'copy', label: m('拷贝', 'Copy') },
+        { role: 'paste', label: m('粘贴', 'Paste') },
+        ...(isMac ? [{ role: 'pasteAndMatchStyle' as const, label: m('粘贴并匹配样式', 'Paste and Match Style') }] : []),
+        { role: 'delete', label: m('删除', 'Delete') },
+        { role: 'selectAll', label: m('全选', 'Select All') }
       ]
     },
     {
-      label: '显示',
+      label: m('显示', 'View'),
       submenu: [
         {
-          label: '外观',
-          submenu: ([['system', '跟随系统'], ['light', '浅色'], ['dark', '深色']] as const).map(([value, label]) => ({
+          label: m('外观', 'Appearance'),
+          submenu: ([['system', m('跟随系统', 'System')], ['light', m('浅色', 'Light')], ['dark', m('深色', 'Dark')]] as const).map(([value, label]) => ({
             label,
             type: 'radio' as const,
             checked: appearance.get() === value,
             click: () => appearance.set(value)
           }))
         },
+        {
+          label: m('语言', 'Language'),
+          submenu: ([['system', m('跟随系统', 'Follow System')], ['en', 'English'], ['zh', '简体中文']] as const).map(([value, label]) => ({
+            label,
+            type: 'radio' as const,
+            checked: language?.get() === value,
+            click: () => language?.set(value)
+          }))
+        },
         { type: 'separator' as const },
-        { label: '笔记', accelerator: 'Alt+CmdOrCtrl+N', click: cmd('toggleNotes') },
+        { label: m('笔记', 'Notes'), accelerator: 'Alt+CmdOrCtrl+N', click: cmd('toggleNotes') },
         { label: 'AI', accelerator: 'Alt+CmdOrCtrl+A', click: cmd('toggleAi') },
         { type: 'separator' as const },
-        { role: 'togglefullscreen' as const, label: '进入全屏幕' },
-        ...(app.isPackaged ? [] : [{ type: 'separator' as const }, { role: 'toggleDevTools' as const, label: '开发者工具' }])
+        { role: 'togglefullscreen' as const, label: m('进入全屏幕', 'Toggle Full Screen') },
+        ...(app.isPackaged ? [] : [{ type: 'separator' as const }, { role: 'toggleDevTools' as const, label: m('开发者工具', 'Developer Tools') }])
       ]
     },
     {
-      label: '窗口',
+      label: m('窗口', 'Window'),
       role: 'windowMenu',
       submenu: isMac
-        ? [{ role: 'minimize', label: '最小化' }, { role: 'zoom', label: '缩放' }, { type: 'separator' }, { role: 'front', label: '前置全部窗口' }]
-        : [{ role: 'minimize', label: '最小化' }, { role: 'close', label: '关闭窗口' }]
+        ? [{ role: 'minimize', label: m('最小化', 'Minimize') }, { role: 'zoom', label: m('缩放', 'Zoom') }, { type: 'separator' }, { role: 'front', label: m('前置全部窗口', 'Bring All to Front') }]
+        : [{ role: 'minimize', label: m('最小化', 'Minimize') }, { role: 'close', label: m('关闭窗口', 'Close Window') }]
     },
     {
-      label: '帮助',
+      label: m('帮助', 'Help'),
       role: 'help',
       submenu: [
-        { label: '键盘快捷键', accelerator: 'CmdOrCtrl+/', click: cmd('shortcuts') },
-        ...(isMac ? [] : [{ type: 'separator' as const }, checkUpdate, { role: 'about' as const, label: `关于 ${app.name}` }])
+        { label: m('键盘快捷键', 'Keyboard Shortcuts'), accelerator: 'CmdOrCtrl+/', click: cmd('shortcuts') },
+        ...(isMac ? [] : [{ type: 'separator' as const }, checkUpdate, { role: 'about' as const, label: m(`关于 ${app.name}`, `About ${app.name}`) }])
       ]
     }
   ]))
@@ -927,6 +955,10 @@ app.whenReady().then(async () => {
   if (!moveLegacyData() || !(await findDataDir())) return app.quit()
   mkdirSync(dataDir, { recursive: true })
   appearance = createAppearance(dataDir, () => setMenu())
+  language = createLanguage(dataDir, (st) => {
+    setMenu()
+    win?.webContents.send('app:language', st)
+  })
   // 打包后的图标来自 .icns；开发时用 png 换掉 Electron 的默认图标。图标出问题不能挡住窗口打开
   if (process.platform === 'darwin' && !app.isPackaged) {
     try {
@@ -938,7 +970,7 @@ app.whenReady().then(async () => {
     setup()
   } catch (e) {
     if (!(e instanceof LibraryTooNewError)) throw e
-    dialog.showErrorBox('打不开资料库', `${e.message}\n\n${dataDir}`)
+    dialog.showErrorBox(m('打不开资料库', 'Cannot Open Library'), `${e.message}\n\n${dataDir}`)
     return app.quit()
   }
   createWindow()

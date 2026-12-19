@@ -1,4 +1,5 @@
 export * from './model'
+export * from './i18n'
 export * from './ids'
 export * from './text'
 export * from './metadata'

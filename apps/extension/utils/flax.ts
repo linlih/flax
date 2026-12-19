@@ -1,5 +1,6 @@
 // 和桌面端的 Flax 说话（接口见 docs/12-浏览器插件.md 第 4.3 节和第 10 节）。
 import type { PageInfo } from './extract'
+import { t } from './i18n'
 
 export const DEFAULT_PORT = 27183
 /** 插件支持的接口版本，放在 X-Flax-Connector 头里（不带这个头的请求桌面端直接断开） */
@@ -54,7 +55,7 @@ async function call<T>(path: string, body: BodyInit, contentType: string, timeou
       signal: AbortSignal.timeout(timeoutMs)
     })
   } catch (e) {
-    if (e instanceof DOMException && e.name === 'TimeoutError') throw new FlaxError('failed', 'Flax 太久没有回应')
+    if (e instanceof DOMException && e.name === 'TimeoutError') throw new FlaxError('failed', t('Flax 太久没有回应', 'Flax took too long to respond'))
     throw new FlaxError('offline')
   }
   // 不是 Flax 回的（端口上是别的程序）也当成没开
@@ -62,10 +63,10 @@ async function call<T>(path: string, body: BodyInit, contentType: string, timeou
   if (res.status === 412) throw new FlaxError('too_old')
   if (res.status === 422) throw new FlaxError('no_paper')
   // 旧版 Flax 没有新接口：/targets 这些回 404，/file 因为不是 JSON 回 415
-  if ((res.status === 404 && path !== '/open') || (res.status === 415 && path.startsWith('/file'))) throw new FlaxError('old_flax', '请把 Flax 更新到最新版本')
+  if ((res.status === 404 && path !== '/open') || (res.status === 415 && path.startsWith('/file'))) throw new FlaxError('old_flax', t('请把 Flax 更新到最新版本', 'Please update Flax to the latest version'))
   if (!res.ok) {
     const msg = await res.json().then((j: { message?: string; error?: string }) => j.message ?? j.error ?? '').catch(() => '')
-    throw new FlaxError('failed', msg || `Flax 返回 ${res.status}`)
+    throw new FlaxError('failed', msg || t(`Flax 返回 ${res.status}`, `Flax returned HTTP ${res.status}`))
   }
   return (await res.json()) as T
 }

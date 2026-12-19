@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { quoteBlock, type Annotation, type HighlightColor } from '@flax/core'
 import { Icon } from '../components/Icon'
-import { COLORS } from './colors'
+import { useL, useLocale } from '../lib/i18n'
+import { colorLabel, COLORS } from './colors'
 import { kbd, mod } from '../lib/platform'
 
 /** 超过这么多条才显示筛选 */
@@ -28,6 +29,8 @@ export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCol
   onToNote: (a: Annotation) => void
   onCopy: (a: Annotation) => void
 }) {
+  const l = useL()
+  const { locale } = useLocale()
   const [colors, setColors] = useState<HighlightColor[]>([])
   const [withComment, setWithComment] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -73,23 +76,24 @@ export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCol
   return (
     <div ref={root} className="anno-list" role="tabpanel">
       {annos.length > FILTER_MIN && (
-        <div className="anno-filter" role="toolbar" aria-label="筛选批注">
-          {used.length > 1 && used.map((c) => (
-            <button key={c.id} type="button" className={`anno-filter-sw sw-${c.id}`} aria-pressed={colors.includes(c.id)} aria-label={`只看${c.label}`} title={`只看${c.label}`} onClick={() => toggleColor(c.id)} />
-          ))}
+        <div className="anno-filter" role="toolbar" aria-label={l('筛选批注', 'Filter annotations')}>
+          {used.length > 1 && used.map((c) => {
+            const cl = colorLabel(c, locale)
+            return <button key={c.id} type="button" className={`anno-filter-sw sw-${c.id}`} aria-pressed={colors.includes(c.id)} aria-label={l(`只看${cl}`, `Filter ${cl}`)} title={l(`只看${cl}`, `Only ${cl}`)} onClick={() => toggleColor(c.id)} />
+          })}
           {commented > 0 && (
             <button type="button" className="chip toggle" aria-pressed={withComment} onClick={() => setWithComment((v) => !v)}>
-              <Icon name="comment" size={13} />有评论 · {commented}
+              <Icon name="comment" size={13} />{l(`有评论 · ${commented}`, `Notes · ${commented}`)}
             </button>
           )}
-          {filtering && <button type="button" className="link anno-filter-clear" onClick={() => { setColors([]); setWithComment(false) }}>全部</button>}
+          {filtering && <button type="button" className="link anno-filter-clear" onClick={() => { setColors([]); setWithComment(false) }}>{l('全部', 'All')}</button>}
         </div>
       )}
-      {annos.length === 0 && <p className="hint anno-empty">用底部工具栏的高亮或下划线，选中文字就标上。</p>}
-      {annos.length > 0 && shown.length === 0 && <p className="hint anno-empty">没有符合的批注。</p>}
+      {annos.length === 0 && <p className="hint anno-empty">{l('用底部工具栏的高亮或下划线，选中文字就标上。', 'Choose Highlight or Underline in the bottom bar and select text to mark it.')}</p>}
+      {annos.length > 0 && shown.length === 0 && <p className="hint anno-empty">{l('没有符合的批注。', 'No matching annotations.')}</p>}
       {shown.map((a, i) => (
         <div key={a.id} className="anno-entry">
-          {(i === 0 || shown[i - 1]!.page !== a.page) && <div className="anno-page">第 {a.page + 1} 页</div>}
+          {(i === 0 || shown[i - 1]!.page !== a.page) && <div className="anno-page">{l(`第 ${a.page + 1} 页`, `Page ${a.page + 1}`)}</div>}
           <AnnoRow
             a={a}
             on={activeId === a.id}
@@ -110,13 +114,13 @@ export function AnnoList({ annos, activeId, expandedId, missing, onSelect, onCol
       ))}
       {menu && (
         <div ref={menuRef} className="menu row-menu anno-menu" role="menu" style={{ left: Math.min(menu.x, window.innerWidth - 168), top: Math.min(menu.y, window.innerHeight - 170) }} onMouseDown={(e) => e.preventDefault()}>
-          <button type="button" role="menuitem" onClick={pick(onSelect)}>{menu.a.comment?.trim() ? '编辑评论' : '添加评论'}</button>
-          {menu.a.type !== 'highlight' && <button type="button" role="menuitem" onClick={pick((a) => onType(a, 'highlight'))}>改成高亮</button>}
-          {menu.a.type !== 'underline' && <button type="button" role="menuitem" onClick={pick((a) => onType(a, 'underline'))}>改成下划线</button>}
-          <button type="button" role="menuitem" onClick={pick(onToNote)}>摘到笔记</button>
-          <button type="button" role="menuitem" onClick={pick(onCopy)}>复制原文</button>
+          <button type="button" role="menuitem" onClick={pick(onSelect)}>{menu.a.comment?.trim() ? l('编辑评论', 'Edit Note') : l('添加评论', 'Add Note')}</button>
+          {menu.a.type !== 'highlight' && <button type="button" role="menuitem" onClick={pick((a) => onType(a, 'highlight'))}>{l('改成高亮', 'Switch to Highlight')}</button>}
+          {menu.a.type !== 'underline' && <button type="button" role="menuitem" onClick={pick((a) => onType(a, 'underline'))}>{l('改成下划线', 'Switch to Underline')}</button>}
+          <button type="button" role="menuitem" onClick={pick(onToNote)}>{l('摘到笔记', 'Excerpt to Note')}</button>
+          <button type="button" role="menuitem" onClick={pick(onCopy)}>{l('复制原文', 'Copy Quote')}</button>
           <div className="menu-sep" />
-          <button type="button" role="menuitem" className="danger" onClick={pick(onRemove)}>删除</button>
+          <button type="button" role="menuitem" className="danger" onClick={pick(onRemove)}>{l('删除', 'Delete')}</button>
         </div>
       )}
     </div>
@@ -140,6 +144,8 @@ function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment
   onCopy: () => void
   onMenu: (x: number, y: number) => void
 }) {
+  const l = useL()
+  const { locale } = useLocale()
   const [text, setText] = useState(a.comment ?? '')
   useEffect(() => setText(a.comment ?? ''), [a.comment])
   const save = () => {
@@ -154,7 +160,7 @@ function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment
       draggable={!open}
       onContextMenu={(e) => { e.preventDefault(); onMenu(e.clientX, e.clientY) }}
       onDragStart={(e) => {
-        e.dataTransfer.setData('text/plain', quoteBlock(a.target.quote.exact, a.page + 1, a.id, a.comment) + '\n')
+        e.dataTransfer.setData('text/plain', quoteBlock(a.target.quote.exact, a.page + 1, a.id, a.comment, locale) + '\n')
         e.dataTransfer.effectAllowed = 'copy'
       }}
     >
@@ -163,15 +169,15 @@ function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment
         <button type="button" className="anno-main" onClick={onSelect} aria-expanded={open}>
           <span className={'anno-quote' + (a.type === 'underline' ? ' ul' : '')}>{a.target.quote.exact}</span>
           {comment && !open && <span className="anno-comment"><Icon name="comment" size={13} />{comment}</span>}
-          {missing && <span className="anno-missing" title="网页版里找不到这段，点一下在 PDF 里看">网页版里没有 · 在 PDF 里看</span>}
+          {missing && <span className="anno-missing" title={l('网页版里找不到这段，点一下在 PDF 里看', 'Not found in HTML view — click to view in PDF')}>{l('网页版里没有 · 在 PDF 里看', 'Not in HTML · View in PDF')}</span>}
         </button>
         {open && (
           <div className="anno-edit">
             <label className="anno-card-note">
-              <span className="sr">评论</span>
+              <span className="sr">{l('评论', 'Note')}</span>
               <textarea
                 rows={1}
-                placeholder={kbd('写点什么…（⌘↩ 保存）')}
+                placeholder={kbd(l('写点什么…（⌘↩ 保存）', 'Add a note… (⌘↩ to save)'))}
                 value={text}
                 autoFocus
                 onChange={(e) => setText(e.target.value)}
@@ -183,17 +189,18 @@ function AnnoRow({ a, on, missing, menuOn, open, onSelect, onCollapse, onComment
               />
             </label>
             <div className="anno-edit-row">
-              <div className="seg-s" role="radiogroup" aria-label="标注样式">
-                <button type="button" role="radio" aria-checked={a.type === 'highlight'} aria-label="高亮" title="改成高亮" onClick={() => onType('highlight')}><Icon name="highlight" size={14} /></button>
-                <button type="button" role="radio" aria-checked={a.type === 'underline'} aria-label="下划线" title="改成下划线" onClick={() => onType('underline')}><Icon name="underline" size={14} /></button>
+              <div className="seg-s" role="radiogroup" aria-label={l('标注样式', 'Annotation style')}>
+                <button type="button" role="radio" aria-checked={a.type === 'highlight'} aria-label={l('高亮', 'Highlight')} title={l('改成高亮', 'Switch to Highlight')} onClick={() => onType('highlight')}><Icon name="highlight" size={14} /></button>
+                <button type="button" role="radio" aria-checked={a.type === 'underline'} aria-label={l('下划线', 'Underline')} title={l('改成下划线', 'Switch to Underline')} onClick={() => onType('underline')}><Icon name="underline" size={14} /></button>
               </div>
-              {COLORS.map((c) => (
-                <button key={c.id} type="button" className={`swatch swatch-s sw-${c.id}`} aria-label={c.label} title={c.label} aria-pressed={a.type !== 'note' && a.color === c.id} onClick={() => onColor(c.id)} />
-              ))}
+              {COLORS.map((c) => {
+                const cl = colorLabel(c, locale)
+                return <button key={c.id} type="button" className={`swatch swatch-s sw-${c.id}`} aria-label={cl} title={cl} aria-pressed={a.type !== 'note' && a.color === c.id} onClick={() => onColor(c.id)} />
+              })}
               <span className="grow" />
-              <button type="button" className="link" onClick={onToNote}>摘到笔记</button>
-              <button type="button" className="icon-btn tool" aria-label="复制原文" title="复制原文" onClick={onCopy}><Icon name="copy" size={15} /></button>
-              <button type="button" className="icon-btn tool" aria-label="删除批注" title="删除批注" onClick={onRemove}><Icon name="trash" size={15} /></button>
+              <button type="button" className="link" onClick={onToNote}>{l('摘到笔记', 'Excerpt to Note')}</button>
+              <button type="button" className="icon-btn tool" aria-label={l('复制原文', 'Copy quote')} title={l('复制原文', 'Copy quote')} onClick={onCopy}><Icon name="copy" size={15} /></button>
+              <button type="button" className="icon-btn tool" aria-label={l('删除批注', 'Delete annotation')} title={l('删除批注', 'Delete annotation')} onClick={onRemove}><Icon name="trash" size={15} /></button>
             </div>
           </div>
         )}

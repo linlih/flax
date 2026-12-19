@@ -9,6 +9,7 @@ import { Icon, Spinner } from '../components/Icon'
 import { ModelPicker } from '../components/ModelPicker'
 import { EffortPicker } from '../components/EffortPicker'
 import { stream, usableServices } from '../lib/ai'
+import { useL, useLocale } from '../lib/i18n'
 import { api } from '../lib/library'
 import { composing, kbd } from '../lib/platform'
 
@@ -25,10 +26,18 @@ interface Props {
   hideClose?: boolean
 }
 
-const PAPER_STARTERS = ['用几句话总结这篇论文解决什么问题、怎么做的', '有哪些核心实验结论和局限性？', '梳理我在论文里的批注和笔记重点']
-const LIBRARY_STARTERS = ['总结我最近读过或批注的论文重点', '对比库里相关论文在方法或实验上的差异', '我的笔记和批注里围绕什么核心问题展开？']
-
 export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNote, onHide, hideClose }: Props) {
+  const l = useL()
+  const paperStarters = [
+    l('用几句话总结这篇论文解决什么问题、怎么做的', 'Summarize the problem this paper addresses and its approach in a few sentences'),
+    l('有哪些核心实验结论和局限性？', 'What are the main experimental findings and limitations?'),
+    l('梳理我在论文里的批注和笔记重点', 'Organize key points from my annotations and notes on this paper')
+  ]
+  const libraryStarters = [
+    l('总结我最近读过或批注的论文重点', 'Summarize key insights from papers I recently read or annotated'),
+    l('对比库里相关论文在方法或实验上的差异', 'Compare methods or experimental differences across related papers in my library'),
+    l('我的笔记和批注里围绕什么核心问题展开？', 'What core questions emerge across my notes and annotations?')
+  ]
   const [turns, setTurns] = useState<AiChatTurn[]>([])
   const [convs, setConvs] = useState<AiConversationList>({ current: null, list: [] })
   const refreshConvs = () => void api.ai.conversations(paperId).then(setConvs)
@@ -79,8 +88,8 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
           {!hideClose && <HideButton onHide={onHide} />}
         </div>
         <Icon name="sparkle" size={22} />
-        <p>连接 AI 服务后就能在这里提问。</p>
-        <button type="button" className="btn btn-p" onClick={onOpenSettings}>{status?.services.length ? '去设置填 Key' : '添加 AI 服务'}</button>
+        <p>{l('连接 AI 服务后就能在这里提问。', 'Connect an AI provider to ask questions here.')}</p>
+        <button type="button" className="btn btn-p" onClick={onOpenSettings}>{status?.services.length ? l('去设置填 Key', 'Enter API Key in Settings') : l('添加 AI 服务', 'Add AI Provider')}</button>
       </div>
     )
   }
@@ -107,7 +116,7 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
           setTurns((t) => [...t, { role: 'assistant', text: e.text, at: new Date().toISOString() }])
           refreshConvs()
         },
-        onError: (e) => failed(e.code === 'cancelled' ? '已停止' : e.message)
+        onError: (e) => failed(e.code === 'cancelled' ? l('已停止', 'Stopped') : e.message)
       })
       setLive((l) => (l ? { ...l, id } : l))
       // 新对话第一次提问时主进程才建它，标题这时就有了
@@ -144,14 +153,14 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
     <div className="ai-panel">
       <div className="panel-head ai-head">
         <ChatHistory convs={convs} busy={busy} onOpen={(id) => void openChat(id)} onDelete={(id) => void deleteChat(id)} onRename={(id, t) => void renameChat(id, t)} />
-        {usable && <button type="button" className="icon-btn tool" aria-label="新对话" title="新对话（之前的在左边的历史里）" disabled={busy || (convs.current === null && turns.length === 0)} onClick={() => void newChat()}><Icon name="plus" size={16} /></button>}
+        {usable && <button type="button" className="icon-btn tool" aria-label={l('新对话', 'New Chat')} title={l('新对话（之前的在左边的历史里）', 'New chat (previous chats are in history)')} disabled={busy || (convs.current === null && turns.length === 0)} onClick={() => void newChat()}><Icon name="plus" size={16} /></button>}
         {!hideClose && <HideButton onHide={onHide} />}
       </div>
       <div className="ai-scroll" ref={list}>
         {turns.length === 0 && !live && (
           <div className="ai-starters">
-            <p className="hint">{paperId === LIBRARY_CHAT_ID ? '基于全库已建立索引的论文全文、批注与笔记作答，引用编号可直接跳到对应论文页。' : '提问时会自动检索当前论文的全文页、批注与笔记，引用编号可直接跳到对应页。'}</p>
-            {ready && (paperId === LIBRARY_CHAT_ID ? LIBRARY_STARTERS : PAPER_STARTERS).map((prompt) => (
+            <p className="hint">{paperId === LIBRARY_CHAT_ID ? l('基于全库已建立索引的论文全文、批注与笔记作答，引用编号可直接跳到对应论文页。', 'Searches full text, annotations, and notes across your indexed library. Click citations to jump straight to pages.') : l('提问时会自动检索当前论文的全文页、批注与笔记，引用编号可直接跳到对应页。', 'Searches full text, annotations, and notes in this paper. Click citations to jump to the referenced page.')}</p>
+            {ready && (paperId === LIBRARY_CHAT_ID ? libraryStarters : paperStarters).map((prompt) => (
               <button key={prompt} type="button" className="ai-starter" onClick={() => void send(prompt)}>{prompt}</button>
             ))}
           </div>
@@ -167,14 +176,14 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
               {t.error ? (
                 <p className="ai-error">
                   {t.error}
-                  {usable && i === turns.length - 1 && lastUser && <button type="button" className="link" onClick={() => void send(lastUser.text, lastUser.quote)}>重试</button>}
+                  {usable && i === turns.length - 1 && lastUser && <button type="button" className="link" onClick={() => void send(lastUser.text, lastUser.quote)}>{l('重试', 'Retry')}</button>}
                 </p>
               ) : (
                 <>
                   <AiText text={t.text} onCite={onCite} />
                   <div className="ai-a-foot">
-                    <button type="button" className="icon-btn tool" aria-label="复制回答" title="复制" onClick={() => void navigator.clipboard.writeText(stripCitations(t.text))}><Icon name="copy" size={14} /></button>
-                    <button type="button" className="link ai-to-note" onClick={() => onToNote(stripCitations(t.text))}>摘到笔记</button>
+                    <button type="button" className="icon-btn tool" aria-label={l('复制回答', 'Copy response')} title={l('复制', 'Copy')} onClick={() => void navigator.clipboard.writeText(stripCitations(t.text))}><Icon name="copy" size={14} /></button>
+                    <button type="button" className="link ai-to-note" onClick={() => onToNote(stripCitations(t.text))}>{l('摘到笔记', 'Excerpt to Note')}</button>
                   </div>
                 </>
               )}
@@ -190,15 +199,15 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
 
       {!usable || !status ? (
         <div className="ai-input ai-offline">
-          <p>连接 AI 服务后就能继续提问。</p>
-          <button type="button" className="btn btn-s" onClick={onOpenSettings}>{status?.services.length ? '去设置填 Key' : '添加 AI 服务'}</button>
+          <p>{l('连接 AI 服务后就能继续提问。', 'Connect an AI provider to continue asking questions.')}</p>
+          <button type="button" className="btn btn-s" onClick={onOpenSettings}>{status?.services.length ? l('去设置填 Key', 'Enter API Key in Settings') : l('添加 AI 服务', 'Add AI Provider')}</button>
         </div>
       ) : (
         <div className="ai-input">
           {pending && (
             <div className="ai-pending">
               <span>{pending}</span>
-              <button type="button" className="icon-btn tool" aria-label="不带这段文字" onClick={() => setPending(null)}><Icon name="close" size={14} /></button>
+              <button type="button" className="icon-btn tool" aria-label={l('不带这段文字', 'Remove quote')} onClick={() => setPending(null)}><Icon name="close" size={14} /></button>
             </div>
           )}
           <div className="ai-box">
@@ -206,8 +215,8 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
               ref={box}
               rows={1}
               value={input}
-              placeholder={pending ? '关于这段，想问什么？' : '提问…'}
-              aria-label="提问"
+              placeholder={pending ? l('关于这段，想问什么？', 'Ask about this passage…') : l('提问…', 'Ask a question…')}
+              aria-label={l('提问', 'Ask a question')}
               onChange={(e) => {
                 setInput(e.target.value)
                 e.target.style.height = 'auto'
@@ -225,9 +234,9 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
               <EffortPicker status={status} />
               <span className="grow" />
               {busy ? (
-                <button type="button" className="icon-btn ai-send" aria-label="停止" title="停止" onClick={() => live?.id && void api.ai.cancel(live.id)}><Icon name="stop" size={16} /></button>
+                <button type="button" className="icon-btn ai-send" aria-label={l('停止', 'Stop')} title={l('停止', 'Stop')} onClick={() => live?.id && void api.ai.cancel(live.id)}><Icon name="stop" size={16} /></button>
               ) : (
-                <button type="button" className="icon-btn ai-send" aria-label="发送" title={kbd('发送（↩）')} disabled={!input.trim() || !ready} onClick={() => void send()}><Icon name="send" size={16} /></button>
+                <button type="button" className="icon-btn ai-send" aria-label={l('发送', 'Send')} title={kbd(l('发送（↩）', 'Send (↩)'))} disabled={!input.trim() || !ready} onClick={() => void send()}><Icon name="send" size={16} /></button>
               )}
             </div>
           </div>
@@ -238,7 +247,8 @@ export function AiPanel({ paperId, status, quote, onCite, onOpenSettings, onToNo
 }
 
 function HideButton({ onHide }: { onHide: () => void }) {
-  return <button type="button" className="icon-btn tool" aria-label="隐藏 AI" title={kbd('隐藏 AI（⌥⌘A）')} onClick={onHide}><Icon name="close" size={16} /></button>
+  const l = useL()
+  return <button type="button" className="icon-btn tool" aria-label={l('隐藏 AI', 'Hide AI')} title={kbd(l('隐藏 AI（⌥⌘A）', 'Hide AI (⌥⌘A)'))} onClick={onHide}><Icon name="close" size={16} /></button>
 }
 
 /** 面板顶上：当前对话的标题，点开是这篇论文的全部对话。双击标题可以改名 */
@@ -249,6 +259,8 @@ function ChatHistory({ convs, busy, onOpen, onDelete, onRename }: {
   onDelete: (id: string) => void
   onRename: (id: string, title: string) => void
 }) {
+  const l = useL()
+  const { locale } = useLocale()
   const [open, setOpen] = useState(false)
   const [confirm, setConfirm] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -272,7 +284,7 @@ function ChatHistory({ convs, busy, onOpen, onDelete, onRename }: {
     return (
       <input
         className="input ai-title-edit"
-        aria-label="对话标题"
+        aria-label={l('对话标题', 'Conversation title')}
         defaultValue={current.title}
         autoFocus
         onFocus={(e) => e.target.select()}
@@ -294,15 +306,15 @@ function ChatHistory({ convs, busy, onOpen, onDelete, onRename }: {
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={convs.list.length === 0}
-        title={current ? `${current.title}（双击改名）` : '这篇论文的 AI 对话'}
+        title={current ? l(`${current.title}（双击改名）`, `${current.title} (double-click to rename)`) : l('这篇论文的 AI 对话', 'AI conversations')}
         onClick={() => setOpen((o) => !o)}
         onDoubleClick={() => { if (current && !busy) { setOpen(false); setEditing(current.id) } }}
       >
-        <span className="ai-hist-title">{current?.title ?? (convs.list.length ? '新对话' : 'AI')}</span>
+        <span className="ai-hist-title">{current?.title ?? (convs.list.length ? l('新对话', 'New Chat') : 'AI')}</span>
         {convs.list.length > 0 && <Icon name="down" size={12} />}
       </button>
       {open && (
-        <div className="mp-menu down ai-hist-menu" role="listbox" aria-label="这篇论文的 AI 对话">
+        <div className="mp-menu down ai-hist-menu" role="listbox" aria-label={l('这篇论文的 AI 对话', 'AI conversations')}>
           <div className="mp-scroll">
             {convs.list.map((c) => (
               <div key={c.id} className="ai-hist-row">
@@ -315,12 +327,12 @@ function ChatHistory({ convs, busy, onOpen, onDelete, onRename }: {
                   onClick={() => { setOpen(false); if (c.id !== convs.current) onOpen(c.id) }}
                 >
                   <span className="ai-hist-name">{c.title}</span>
-                  <span className="ai-hist-meta">{c.questions} 个问题 · {editedLabel(c.updatedAt)}</span>
+                  <span className="ai-hist-meta">{l(`${c.questions} 个问题`, `${c.questions} Q&A`)} · {editedLabel(c.updatedAt, locale)}</span>
                 </button>
                 {confirm === c.id ? (
-                  <button type="button" className="link danger ai-hist-del" onClick={() => { setConfirm(null); onDelete(c.id) }}>删除</button>
+                  <button type="button" className="link danger ai-hist-del" onClick={() => { setConfirm(null); onDelete(c.id) }}>{l('删除', 'Delete')}</button>
                 ) : (
-                  <button type="button" className="icon-btn tool ai-hist-trash" aria-label={`删除对话：${c.title}`} title="删除这个对话" disabled={busy && c.id === convs.current} onClick={() => setConfirm(c.id)}><Icon name="trash" size={14} /></button>
+                  <button type="button" className="icon-btn tool ai-hist-trash" aria-label={l(`删除对话：${c.title}`, `Delete conversation: ${c.title}`)} title={l('删除这个对话', 'Delete conversation')} disabled={busy && c.id === convs.current} onClick={() => setConfirm(c.id)}><Icon name="trash" size={14} /></button>
                 )}
               </div>
             ))}

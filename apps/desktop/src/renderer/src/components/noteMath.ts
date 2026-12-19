@@ -1,6 +1,7 @@
 // 公式：$行内$ 和 $$独立成段$$（Pandoc、Obsidian、Typora 都认的写法），用 KaTeX 就地排出来。
 // 这里只管找公式和画公式；什么时候显示源码、什么时候显示排好的样子在 livePreview / noteBlocks 里。
 import katex from 'katex'
+import { L } from '../lib/i18n'
 import 'katex/dist/katex.min.css'
 import { WidgetType, type EditorView } from '@codemirror/view'
 
@@ -94,11 +95,11 @@ export class MathWidget extends WidgetType {
     const el: HTMLElement = document.createElement(this.display ? 'div' : 'span')
     el.className = this.preview ? 'cm-lp-math-preview' : this.display ? 'cm-lp-math-block' : 'cm-lp-math'
     if (!this.tex.trim()) {
-      el.textContent = this.preview ? '' : '公式'
+      el.textContent = this.preview ? '' : L('公式', 'Formula')
       el.classList.add('cm-lp-math-empty')
     } else el.innerHTML = renderTex(this.tex, this.display)
     if (!this.preview) {
-      el.title = '点击修改公式'
+      el.title = L('点击修改公式', 'Click to edit formula')
       el.addEventListener('mousedown', (e: MouseEvent) => {
         if (e.button !== 0) return
         e.preventDefault()

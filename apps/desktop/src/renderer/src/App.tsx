@@ -15,10 +15,11 @@ import { UpdateSheet } from './components/UpdateSheet'
 import { TermsView } from './components/TermsView'
 import { TrashView } from './components/TrashView'
 import { useNotes } from './lib/notes'
+import { useL, useLocale } from './lib/i18n'
 import { warmUp } from './reader/pdf'
 import { api, papersIn, useLibrary, useSyncStatus, type View } from './lib/library'
-import { mod, TRASH } from './lib/platform'
-import { STATUS_LABEL } from './lib/format'
+import { mod, trashName } from './lib/platform'
+import { statusLabels } from './lib/format'
 import { useAiStatus } from './lib/ai'
 import { identifyWithAi } from './lib/identify'
 import type { ReadingStatus, TextHit } from '@flax/core'
@@ -27,19 +28,27 @@ import { AiPanel } from './reader/AiPanel'
 import { kickIndexer, pauseIndexing } from './lib/textIndexer'
 import type { ReaderJump } from './reader/Reader'
 
-const TITLES: Record<string, string> = {
-  all: '全部论文', reading: '在读', toread: '待读', ai: '问全库', terms: '术语', notes: '笔记', settings: '设置', trash: TRASH
-}
-// 列表上面的小字：只在比页面标题多说了点什么的时候才有
-const LIST_LABEL: Record<string, string> = { reading: '最近打开的在前' }
-
 let toastKey = 0
 
 export function App() {
+  const L = useL()
+  const { locale } = useLocale()
+  const trash = trashName(locale)
+  const titles: Record<string, string> = {
+    all: L('全部论文', 'All Papers'),
+    reading: L('在读', 'Reading'),
+    toread: L('待读', 'To Read'),
+    ai: L('问全库', 'Ask Library'),
+    terms: L('术语', 'Glossary'),
+    notes: L('笔记', 'Notes'),
+    settings: L('设置', 'Settings'),
+    trash
+  }
+  const listLabels: Record<string, string> = { reading: L('最近打开的在前', 'Most recently opened first') }
   const lib = useLibrary()
   const { notes } = useNotes()
   const sync = useSyncStatus()
-  const syncNote = sync?.state === 'error' ? { text: '同步出了问题', error: true } : sync?.files?.left ? { text: `还有 ${sync.files.left} 个 PDF 在同步`, error: false } : null
+  const syncNote = sync?.state === 'error' ? { text: L('同步出了问题', 'Sync error'), error: true } : sync?.files?.left ? { text: L(`还有 ${sync.files.left} 个 PDF 在同步`, `${sync.files.left} PDFs syncing`), error: false } : null
   /** 笔记页里打开的那篇 */
   const [noteId, setNoteId] = useState<string | null>(null)
   /** 阅读器打开后要跳到的批注，或者翻到某页并查找（全文搜索里点的） */
@@ -87,7 +96,7 @@ export function App() {
   }, [lib.papers, lib.folders, lib.terms.length, lib.trash.length, notes.length])
 
   const folder = view.startsWith('folder:') ? lib.folders.find((f) => `folder:${f.id}` === view) : undefined
-  const title = folder?.name ?? TITLES[view] ?? ''
+  const title = folder?.name ?? titles[view] ?? ''
   const selected = selId ? lib.papers.find((p) => p.id === selId) : undefined
   const reading = readingId ? lib.papers.find((p) => p.id === readingId && p.files.length > 0) : undefined
   /** 有 PDF 就进阅读器，没有就只选中、在详情里看怎么拿到 PDF。
@@ -112,7 +121,7 @@ export function App() {
   const importFiles = (files: File[]) => {
     const paths = files.filter((f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf').map((f) => api.pathForFile(f)).filter(Boolean)
     if (paths.length) void api.library.importPaths(paths)
-    else if (files.length) toast({ text: '只支持 PDF 文件' })
+    else if (files.length) toast({ text: L('只支持 PDF 文件', 'Only PDF files are supported') })
   }
 
   /** [[链接]]：有这篇就打开，没有就新建一篇（和 Obsidian 一样） */
@@ -146,7 +155,7 @@ export function App() {
   /** 笔记里的引用块：打开那篇论文并跳到这条批注 */
   const openAnnotation = async (id: string) => {
     const a = await api.library.annotation(id)
-    if (!a) return toast({ text: '这条批注已经删掉了' })
+    if (!a) return toast({ text: L('这条批注已经删掉了', 'This annotation has been deleted') })
     setSelId(a.paperId)
     setReadingId(a.paperId)
     setJump((j) => ({ id, n: (j?.n ?? 0) + 1 }))
@@ -158,12 +167,12 @@ export function App() {
     if (!p || p.readingStatus === st) return
     const before = p.readingStatus
     void api.library.update(id, { readingStatus: st })
-    toast({ group: 'status', text: `已标为${STATUS_LABEL[st]}`, action: { label: '撤销', run: () => void api.library.update(id, { readingStatus: before }) } })
+    toast({ group: 'status', text: L(`已标为${statusLabels(locale)[st]}`, `Marked as ${statusLabels(locale)[st]}`), action: { label: L('撤销', 'Undo'), run: () => void api.library.update(id, { readingStatus: before }) } })
   }
   const remove = (id: string) => {
     const p = lib.papers.find((x) => x.id === id)
     void api.library.remove(id)
-    toast({ text: `已移到${TRASH}：${p?.title ?? ''}`, action: { label: '撤销', run: () => void api.library.restore(id) } })
+    toast({ text: L(`已移到${trash}：${p?.title ?? ''}`, `Moved to ${trash}: ${p?.title ?? ''}`), action: { label: L('撤销', 'Undo'), run: () => void api.library.restore(id) } })
   }
 
   // 菜单栏
@@ -175,8 +184,8 @@ export function App() {
     if (c === 'importPdf') return void api.library.pickAndImport()
     if (c === 'importBib') return void api.library.importBibTeX()
     if (c === 'exportBib' || c === 'exportRis') {
-      if (!lib.papers.length) return toast({ text: '库里还没有论文' })
-      return void api.library.exportCitations([], c === 'exportBib' ? 'bibtex' : 'ris').then((ok) => ok && toast({ text: `已导出 ${lib.papers.length} 篇` }))
+      if (!lib.papers.length) return toast({ text: L('库里还没有论文', 'No papers in library') })
+      return void api.library.exportCitations([], c === 'exportBib' ? 'bibtex' : 'ris').then((ok) => ok && toast({ text: L(`已导出 ${lib.papers.length} 篇`, `Exported ${lib.papers.length} papers`) }))
     }
     setReadingId(null)
     if (c === 'settings') return setView('settings')
@@ -217,11 +226,11 @@ export function App() {
         setUpdOpen(true)
       } else if (st.kind === 'error' && st.manual && !updOpenRef.current && view !== 'settings') {
         // 更新框开着就显示在框里；设置页里显示在"关于"那一行
-        toast({ text: `更新失败：${st.message}` })
+        toast({ text: L(`更新失败：${st.message}`, `Update failed: ${st.message}`) })
       } else if (st.manual && view !== 'settings') {
         // 在设置页里点的，结果就显示在那一行，不再弹提示
-        if (st.kind === 'latest') toast({ text: '已经是最新版本' })
-        else if (st.kind === 'dev') toast({ text: '开发版不检查更新' })
+        if (st.kind === 'latest') toast({ text: L('已经是最新版本', 'You are up to date') })
+        else if (st.kind === 'dev') toast({ text: L('开发版不检查更新', 'Update checks are disabled in dev builds') })
       }
     })
   }, [toast, view])
@@ -233,7 +242,7 @@ export function App() {
       const msg = (r instanceof Error ? r.message : typeof r === 'string' ? r : '').replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
       if (!msg || /abort|cancel/i.test(msg)) return
       e.preventDefault()
-      toast({ text: `没能完成：${msg}` })
+      toast({ text: L(`没能完成：${msg}`, `Action failed: ${msg}`) })
     }
     window.addEventListener('unhandledrejection', onReject)
     return () => window.removeEventListener('unhandledrejection', onReject)
@@ -263,7 +272,7 @@ export function App() {
         message ||= r.message
       }
     }
-    if (failed.length) toast({ text: `AI 没能识别${failed.length > 1 ? ` ${failed.length} 个 PDF` : `“${failed[0]}”`}：${message}` })
+    if (failed.length) toast({ text: L(`AI 没能识别${failed.length > 1 ? ` ${failed.length} 个 PDF` : `“${failed[0]}”`}：${message}`, `AI could not identify ${failed.length > 1 ? `${failed.length} PDFs` : `"${failed[0]}"`}: ${message}`) })
   }
 
   // 粘贴 DOI 或 arXiv 链接直接添加
@@ -274,11 +283,11 @@ export function App() {
       const text = e.clipboardData?.getData('text/plain')?.trim()
       if (!text) return
       // 贴的是 PDF 链接时要下载一会儿：超过一下下就说一声，做完撤掉
-      const wait = setTimeout(() => toast({ text: '正在添加…', group: 'paste', sticky: true }), 600)
+      const wait = setTimeout(() => toast({ text: L('正在添加…', 'Adding…'), group: 'paste', sticky: true }), 600)
       const ok = await api.library.addFromText(text).catch(() => false)
       clearTimeout(wait)
       setToasts((l) => l.filter((o) => o.group !== 'paste'))
-      if (!ok) toast({ text: '粘贴的内容里没有找到 DOI、arXiv 编号、ISBN 或链接' })
+      if (!ok) toast({ text: L('粘贴的内容里没有找到 DOI、arXiv 编号、ISBN 或链接', 'No DOI, arXiv ID, ISBN, or URL found in pasted text') })
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
@@ -318,7 +327,7 @@ export function App() {
         onRemoveFolder={(id) => {
           const f = lib.folders.find((x) => x.id === id)
           void api.library.removeFolder(id)
-          toast({ text: `已删除文件夹"${f?.name ?? ''}"，里面的论文还在` })
+          toast({ text: L(`已删除文件夹"${f?.name ?? ''}"，里面的论文还在`, `Deleted folder "${f?.name ?? ''}" (papers were kept)`) })
         }}
         onDropToFolder={(folderId, ids) => {
           for (const id of ids) {
@@ -330,7 +339,7 @@ export function App() {
       <main className="main">
         <header className="header drag">
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <div className="crumb">{folder ? '文件夹' : listView || view === 'trash' ? '文献库' : view === 'settings' ? '偏好' : '知识'}</div>
+            <div className="crumb">{folder ? L('文件夹', 'Folder') : listView || view === 'trash' ? L('文献库', 'Library') : view === 'settings' ? L('偏好', 'Preferences') : L('知识', 'Knowledge')}</div>
             <h1>{title}</h1>
           </div>
           {listView && <AddPaper open={linkOpen} setOpen={setLinkOpen} />}
@@ -347,7 +356,7 @@ export function App() {
               onCite={(page, quote, citedPaperId) => {
                 if (!citedPaperId) return
                 const target = lib.papers.find((x) => x.id === citedPaperId)
-                if (!target) return toast({ text: '引用的论文不在当前列表里' })
+                if (!target) return toast({ text: L('引用的论文不在当前列表里', 'Cited paper is not in the library') })
                 setSelId(target.id)
                 if (target.files.length) {
                   setReadingId(target.id)
@@ -355,7 +364,7 @@ export function App() {
                 }
               }}
               onOpenSettings={() => setView('settings')}
-              onToNote={(md) => void api.notes.create({ title: 'AI 全库问答摘录', body: md }).then((n) => { setView('notes'); setNoteId(n.id) })}
+              onToNote={(md) => void api.notes.create({ title: L('AI 全库问答摘录', 'Library AI Excerpt'), body: md }).then((n) => { setView('notes'); setNoteId(n.id) })}
               onHide={() => setView('all')}
             />
           </div>
@@ -370,7 +379,7 @@ export function App() {
         ) : (
           <LibraryTable
             key={view}
-            label={LIST_LABEL[view] ?? ''}
+            label={listLabels[view] ?? ''}
             folders={lib.folders}
             focusFilter={focusFilter}
             papers={papersIn(view, lib.papers)}
@@ -408,7 +417,7 @@ export function App() {
       {updOpen && <UpdateSheet state={upd} version={appVersion} onClose={() => setUpdOpen(false)} />}
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">
-          <div className="drop-overlay-card"><Icon name="upload" size={28} /><span>松开导入 PDF</span></div>
+          <div className="drop-overlay-card"><Icon name="upload" size={28} /><span>{L('松开导入 PDF', 'Drop to import PDF')}</span></div>
         </div>
       )}
       {reading && <Reader key={`${reading.id}:${reloads}`} onReloadFile={() => setReloads((n) => n + 1)} paper={reading} backLabel={title} onBack={() => setReadingId(null)} onInfo={() => { setSelId(reading.id); setReadingId(null); setView('all') }} toast={toast} notes={notes} jump={jump} onOpenNoteTitle={(t) => void openNoteTitle(t)} onOpenAnnotation={(id) => void openAnnotation(id)} onOpenSettings={() => { setReadingId(null); setView('settings') }} terms={lib.terms} onStatus={(st) => setStatus(reading.id, st)} />}

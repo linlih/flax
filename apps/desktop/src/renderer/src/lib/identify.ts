@@ -2,6 +2,7 @@
 // 前几页有文字就发文字；没有（扫描版、封面是图）才把页面画成图片发。
 import { IDENTIFY_IMAGES_MAX, IDENTIFY_TEXT_MAX, type IdentifyInput, type PageImage, type Paper } from '@flax/core'
 import { loadDocument } from '../reader/pdf'
+import { L } from './i18n'
 import { api } from './library'
 
 /** 文字少于这么多就当成没有文字层 */
@@ -42,7 +43,7 @@ export async function firstPages(hash: string): Promise<IdentifyInput> {
 
 export async function identifyWithAi(paper: Paper): Promise<{ ok: true } | { ok: false; message: string }> {
   const file = paper.files.find((f) => f.role === 'main') ?? paper.files[0]
-  if (!file) return { ok: false, message: '这一条没有 PDF。' }
+  if (!file) return { ok: false, message: L('这一条没有 PDF。', 'No PDF attached to this entry.') }
   try {
     return await api.library.identifyWithAi(paper.id, await firstPages(file.hash))
   } catch (e) {

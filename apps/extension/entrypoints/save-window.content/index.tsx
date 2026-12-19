@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import css from './style.css?inline'
 import type { Folder } from '../../utils/flax'
+import { t as tr } from '../../utils/i18n'
 import { busy, type SaveState, type ToBackground, type ToWindow } from '../../utils/session'
 
 export default defineContentScript({
@@ -138,7 +139,7 @@ function SaveWindow({ onShow }: { onShow: () => void }) {
     <div
       className={`win${leaving ? ' leaving' : ''}`}
       role="dialog"
-      aria-label="存进 Flax"
+      aria-label={tr('存进 Flax', 'Save to Flax')}
       onMouseEnter={enter}
       onMouseLeave={(e) => {
         hovering.current = false
@@ -161,7 +162,7 @@ function SaveWindow({ onShow }: { onShow: () => void }) {
         <span className="brand">Flax</span>
         {saved && targets ? (
           <label className="target">
-            存到
+            {tr('存到', 'Folder')}
             <select
               value={saved.folder ?? ''}
               onChange={(e) => {
@@ -170,7 +171,7 @@ function SaveWindow({ onShow }: { onShow: () => void }) {
                 void send({ type: 'flax:folder', folder })
               }}
             >
-              <option value="">{saved.status === 'existing' ? '不改文件夹' : '文献库（不放进文件夹）'}</option>
+              <option value="">{saved.status === 'existing' ? tr('不改文件夹', 'Keep existing folder') : tr('文献库（不放进文件夹）', 'Library (unfiled)')}</option>
               {targets.folders.map((f) => (
                 <option key={f.id} value={f.id}>
                   {'　'.repeat(f.depth) + f.name}
@@ -181,7 +182,7 @@ function SaveWindow({ onShow }: { onShow: () => void }) {
         ) : (
           <span className="target" />
         )}
-        <button type="button" className="close" aria-label="关闭" onClick={hide}>
+        <button type="button" className="close" aria-label={tr('关闭', 'Close')} onClick={hide}>
           ×
         </button>
       </div>
@@ -192,7 +193,7 @@ function SaveWindow({ onShow }: { onShow: () => void }) {
             {tags.map((t) => (
               <span className="chip" key={t}>
                 {t}
-                <button type="button" aria-label={`去掉标签 ${t}`} onClick={() => removeTag(t)}>
+                <button type="button" aria-label={tr(`去掉标签 ${t}`, `Remove tag ${t}`)} onClick={() => removeTag(t)}>
                   ×
                 </button>
               </span>
@@ -200,8 +201,8 @@ function SaveWindow({ onShow }: { onShow: () => void }) {
             <input
               value={draft}
               list="flax-tags"
-              placeholder={tags.length ? '' : '加标签，回车确定'}
-              aria-label="标签"
+              placeholder={tags.length ? '' : tr('加标签，回车确定', 'Add tags, press Enter')}
+              aria-label={tr('标签', 'Tags')}
               onChange={(e) => {
                 const v = e.target.value
                 if (/[,，]/.test(v)) v.split(/[,，]/).slice(0, -1).forEach(addTag), setDraft(v.split(/[,，]/).at(-1) ?? '')
@@ -230,41 +231,41 @@ function SaveWindow({ onShow }: { onShow: () => void }) {
 function Body({ state }: { state: SaveState }) {
   switch (state.phase) {
     case 'reading':
-      return <p className="row"><span className="spin" />正在读页面…</p>
+      return <p className="row"><span className="spin" />{tr('正在读页面…', 'Reading page…')}</p>
     case 'saving':
       return (
         <>
           {state.title && <p className="title">{state.title}</p>}
-          <p className="row"><span className="spin" />{state.pdfTab ? '正在把这个 PDF 存进 Flax…' : '正在存进 Flax…'}</p>
+          <p className="row"><span className="spin" />{state.pdfTab ? tr('正在把这个 PDF 存进 Flax…', 'Saving PDF to Flax…') : tr('正在存进 Flax…', 'Saving to Flax…')}</p>
         </>
       )
     case 'saved':
       return (
         <>
           <p className="title">{state.title}</p>
-          <p className="row ok"><span className="mark">✓</span>{state.status === 'added' ? '已存进文献库' : '已在文献库'}</p>
+          <p className="row ok"><span className="mark">✓</span>{state.status === 'added' ? tr('已存进文献库', 'Saved to Library') : tr('已在文献库', 'Already in Library')}</p>
           <p className="row top">
             <span className="label">PDF</span>
             {state.pdf.kind === 'done' ? (
-              <span className="ok">已存好</span>
+              <span className="ok">{tr('已存好', 'Attached')}</span>
             ) : state.pdf.kind === 'page' ? (
-              <><span className="spin" />正在从网页下载…</>
+              <><span className="spin" />{tr('正在从网页下载…', 'Downloading from page…')}</>
             ) : state.pdf.kind === 'flax' ? (
-              <><span className="spin" />Flax 正在找免费的版本…</>
+              <><span className="spin" />{tr('Flax 正在找免费的版本…', 'Searching for open-access PDF…')}</>
             ) : state.pdf.kind === 'missing' ? (
-              <span className="muted">{state.pdf.reason ? `没下到：${state.pdf.reason}。` : '没找到可以下载的 PDF。'}以后可以拖进 Flax。</span>
+              <span className="muted">{state.pdf.reason ? tr(`没下到：${state.pdf.reason}。`, `Download failed: ${state.pdf.reason}. `) : tr('没找到可以下载的 PDF。', 'No downloadable PDF found. ')}{tr('以后可以拖进 Flax。', 'You can drop a PDF into Flax later.')}</span>
             ) : (
-              <span className="muted">还没有</span>
+              <span className="muted">{tr('还没有', 'Not attached yet')}</span>
             )}
           </p>
         </>
       )
     case 'no_paper':
-      return <p className="row muted">这个页面上没找到论文。</p>
+      return <p className="row muted">{tr('这个页面上没找到论文。', 'No paper detected on this page.')}</p>
     case 'offline':
-      return state.waking ? <p className="row"><span className="spin" />正在打开 Flax…</p> : <p className="row">Flax 没有打开。打开它以后再存一次。</p>
+      return state.waking ? <p className="row"><span className="spin" />{tr('正在打开 Flax…', 'Launching Flax…')}</p> : <p className="row">{tr('Flax 没有打开。打开它以后再存一次。', 'Flax is not running. Open Flax and try again.')}</p>
     case 'error':
-      return <p className="row err">没存成：{state.message}</p>
+      return <p className="row err">{tr(`没存成：${state.message}`, `Failed to save: ${state.message}`)}</p>
   }
 }
 
@@ -272,22 +273,22 @@ function Actions({ state }: { state: SaveState }) {
   if (state.phase === 'saved') {
     return (
       <div className="actions">
-        <button type="button" className="btn" onClick={() => void send({ type: 'flax:open' })}>在 Flax 中打开</button>
+        <button type="button" className="btn" onClick={() => void send({ type: 'flax:open' })}>{tr('在 Flax 中打开', 'Open in Flax')}</button>
       </div>
     )
   }
   if (state.phase === 'offline' && !state.waking) {
     return (
       <div className="actions">
-        <button type="button" className="btn" onClick={() => void send({ type: 'flax:retry' })}>重试</button>
-        <button type="button" className="btn primary" onClick={() => void send({ type: 'flax:wake' })}>打开 Flax</button>
+        <button type="button" className="btn" onClick={() => void send({ type: 'flax:retry' })}>{tr('重试', 'Retry')}</button>
+        <button type="button" className="btn primary" onClick={() => void send({ type: 'flax:wake' })}>{tr('打开 Flax', 'Open Flax')}</button>
       </div>
     )
   }
   if (state.phase === 'error') {
     return (
       <div className="actions">
-        <button type="button" className="btn" onClick={() => void send({ type: 'flax:retry' })}>重试</button>
+        <button type="button" className="btn" onClick={() => void send({ type: 'flax:retry' })}>{tr('重试', 'Retry')}</button>
       </div>
     )
   }

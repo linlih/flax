@@ -2,6 +2,7 @@
 // ⟦页码|原文⟧ 显示成小号的编号，悬停看原文，点击跳到论文里那一句。
 import { Fragment, type ReactNode } from 'react'
 import { splitCitations } from '@flax/core'
+import { getLocale, useLocale } from '../lib/i18n'
 
 interface Props {
   text: string
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function AiText({ text, streaming, onCite }: Props) {
+  const { locale } = useLocale()
   // 编号在整段回答里统一，同一句原文只编一个号
   const numbers = new Map<string, number>()
   for (const s of splitCitations(text)) if (s.kind === 'cite') numbers.set(`${s.paperId ?? ''}|${s.page}|${s.quote}`, s.n)
@@ -25,11 +27,11 @@ export function AiText({ text, streaming, onCite }: Props) {
           const Tag = b.ordered ? 'ol' : 'ul'
           return (
             <Tag key={i}>
-              {b.items.map((it, j) => <li key={j}>{inline(it, numbers, onCite)}{last && j === b.items.length - 1 ? tail : null}</li>)}
+              {b.items.map((it, j) => <li key={j}>{inline(it, numbers, locale, onCite)}{last && j === b.items.length - 1 ? tail : null}</li>)}
             </Tag>
           )
         }
-        return <p key={i} className={b.kind === 'heading' ? 'ai-h' : undefined}>{inline(b.text, numbers, onCite)}{tail}</p>
+        return <p key={i} className={b.kind === 'heading' ? 'ai-h' : undefined}>{inline(b.text, numbers, locale, onCite)}{tail}</p>
       })}
       {streaming && blocks.length === 0 && <p><span className="ai-caret" aria-hidden="true" /></p>}
     </div>
@@ -75,7 +77,7 @@ function toBlocks(text: string): Block[] {
   return out
 }
 
-function inline(text: string, numbers: Map<string, number>, onCite?: (page: number, quote: string, paperId?: string) => void): ReactNode[] {
+function inline(text: string, numbers: Map<string, number>, locale = getLocale(), onCite?: (page: number, quote: string, paperId?: string) => void): ReactNode[] {
   const out: ReactNode[] = []
   const re = /⟦\s*(?:([A-Za-z0-9_-]+)#)?(\d+)\s*\|([^⟧]*)⟧|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*\s][^*]*)\*/g
   let last = 0
@@ -89,7 +91,14 @@ function inline(text: string, numbers: Map<string, number>, onCite?: (page: numb
       const quote = (m[3] ?? '').trim()
       const n = numbers.get(`${paperId ?? ''}|${page}|${quote}`) ?? 0
       out.push(
-        <button key={k++} type="button" className="ai-cite" title={`第 ${page} 页：${quote}`} aria-label={`原文 ${n}，第 ${page} 页`} onClick={() => onCite?.(page, quote, paperId)}>
+        <button
+          key={k++}
+          type="button"
+          className="ai-cite"
+          title={locale === 'en' ? `p. ${page}: ${quote}` : `第 ${page} 页：${quote}`}
+          aria-label={locale === 'en' ? `Citation ${n}, page ${page}` : `原文 ${n}，第 ${page} 页`}
+          onClick={() => onCite?.(page, quote, paperId)}
+        >
           {n}
         </button>
       )

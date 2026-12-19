@@ -1,3 +1,5 @@
+import type { Locale } from '@flax/core'
+
 // 平台差异：macOS 用 ⌘，Windows / Linux 用 Ctrl。快捷键的写法统一按 macOS 的符号写（⌘⌥⇧⌃↩），
 // 显示时用 kbd() 换成当前平台的样子；判断按键时用 mod() 代替 e.metaKey。
 const platform = typeof window !== 'undefined' ? window.api?.platform : undefined
@@ -13,6 +15,10 @@ export const FILES_APP = isMac ? '访达' : '资源管理器'
 export const TRASH = isMac ? '废纸篓' : '回收站'
 // macOS 不用钥匙串（每次更新都要输密码），用存在本机的密钥加密，见 main/localCrypt.ts
 export const KEYCHAIN = isMac ? '本机密钥' : '系统的加密存储'
+
+export const filesAppName = (locale: Locale): string => (locale === 'zh' ? FILES_APP : isMac ? 'Finder' : 'File Explorer')
+export const trashName = (locale: Locale): string => (locale === 'zh' ? TRASH : isMac ? 'Trash' : 'Recycle Bin')
+export const keychainName = (locale: Locale): string => (locale === 'zh' ? KEYCHAIN : isMac ? 'local key encryption' : 'OS credential storage')
 
 /** 阅读器读文件的地址：桌面走 flax:// 协议（main/protocol.ts），网页版走 Service Worker（apps/web/public/sw.js） */
 export const FILE_BASE = isWeb ? '/files/' : 'flax://file/'

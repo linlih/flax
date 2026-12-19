@@ -95,7 +95,7 @@ h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.015em; }
 
 /* 表格 */
 .tray-h-row { flex-direction: row; align-items: center; gap: 8px; padding-bottom: 2px; }
-.big { font-size: 22px; font-weight: 500; letter-spacing: -0.01em; }
+.big { font-size: 22px; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; }
 .filter { display: flex; align-items: center; gap: 8px; width: 240px; height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-control); background: var(--card); color: var(--text-2); box-shadow: var(--shadow-card); }
 .filter input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); }
 .filter input::placeholder { color: var(--placeholder); }
@@ -278,9 +278,9 @@ textarea.inp { min-height: 0; }
 .sw-blue { background: var(--sw-blue); color: var(--sw-blue); }
 .sw-pink { background: var(--sw-pink); color: var(--sw-pink); }
 .sw-purple { background: var(--sw-purple); color: var(--sw-purple); }
-.anno-card { flex-direction: column; align-items: stretch; gap: 6px; width: 320px; }
+.anno-card { flex-direction: column; align-items: stretch; gap: 6px; width: 356px; }
 .anno-card-row { display: flex; align-items: center; gap: 2px; }
-.anno-card-row .link { padding: 0 6px; font-size: 13px; }
+.anno-card-row .link { padding: 0 6px; font-size: 13px; white-space: nowrap; flex-shrink: 0; }
 .anno-card-row .swatch-s:first-child { margin-left: 4px; }
 .anno-card-row .seg-s, .anno-edit-row .seg-s { margin-right: 4px; flex: none; }
 .anno-card-row .hint { flex: 1; font-size: 12px; }

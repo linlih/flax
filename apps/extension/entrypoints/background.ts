@@ -6,6 +6,7 @@
 // 页面加载完时也看一眼库里有没有这一篇，有就在图标上打个勾。
 import { looksLikePaper, type PageInfo } from '../utils/extract'
 import { flax, FlaxError, type Saved } from '../utils/flax'
+import { t } from '../utils/i18n'
 import { downloadPdf } from '../utils/pdf'
 import { busy, type PdfStep, type SaveState, type ToBackground, type ToWindow } from '../utils/session'
 import { markSaved, readTab } from '../utils/tab'
@@ -34,11 +35,11 @@ export default defineBackground(() => {
   const badge = async (tabId: number, st: SaveState) => {
     if (st.phase === 'saved' && !busy(st)) return markSaved(tabId, true)
     const [text, title] =
-      busy(st) ? ['…', '正在存进 Flax…']
-      : st.phase === 'no_paper' ? ['', '这个页面上没找到论文']
-      : st.phase === 'offline' ? ['!', 'Flax 没有打开']
-      : st.phase === 'error' ? ['!', `没存成：${st.message}`]
-      : ['', '存进 Flax']
+      busy(st) ? ['…', t('正在存进 Flax…', 'Saving to Flax…')]
+      : st.phase === 'no_paper' ? ['', t('这个页面上没找到论文', 'No paper found on this page')]
+      : st.phase === 'offline' ? ['!', t('Flax 没有打开', 'Flax is not running')]
+      : st.phase === 'error' ? ['!', t(`没存成：${st.message}`, `Failed to save: ${st.message}`)]
+      : ['', t('存进 Flax', 'Save to Flax')]
     try {
       await browser.action.setBadgeBackgroundColor({ tabId, color: text === '!' ? '#dc2626' : '#155DFC' })
       await browser.action.setBadgeText({ tabId, text })
@@ -129,7 +130,7 @@ export default defineBackground(() => {
     } catch (e) {
       if (e instanceof FlaxError && e.kind === 'offline') return set(tabId, { phase: 'offline', waking: false })
       if (e instanceof FlaxError && e.kind === 'no_paper') return set(tabId, { phase: 'no_paper' })
-      if (e instanceof FlaxError && e.kind === 'too_old') return set(tabId, { phase: 'error', message: '这个插件版本太旧了，请更新插件。' })
+      if (e instanceof FlaxError && e.kind === 'too_old') return set(tabId, { phase: 'error', message: t('这个插件版本太旧了，请更新插件。', 'This extension is too old. Please update the Flax extension.') })
       set(tabId, { phase: 'error', message: e instanceof Error ? e.message : String(e) })
     }
   }

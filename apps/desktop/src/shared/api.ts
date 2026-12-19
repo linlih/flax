@@ -1,6 +1,6 @@
 // 主进程和渲染进程之间的接口。渲染进程只能通过 window.api 调这些方法。
-import type { Annotation, AnnotationPatch, AutoBackupInfo, DevicePosition, DiagnosticsSummary, IdentifyInput, TrashedPaper, Folder, NewAnnotation, Paper, PaperMeta, PaperPatch, ReadingPosition, SyncHealthReport, TagColor, Term, WebCopyResult } from '@flax/core'
-export type { AutoBackupInfo, DiagnosticsSummary, SyncHealthReport } from '@flax/core'
+import type { Annotation, AnnotationPatch, AutoBackupInfo, DevicePosition, DiagnosticsSummary, IdentifyInput, LanguagePref, Locale, TrashedPaper, Folder, NewAnnotation, Paper, PaperMeta, PaperPatch, ReadingPosition, SyncHealthReport, TagColor, Term, WebCopyResult } from '@flax/core'
+export type { AutoBackupInfo, DiagnosticsSummary, LanguagePref, Locale, SyncHealthReport } from '@flax/core'
 
 export interface LibrarySnapshot {
   papers: Paper[]
@@ -126,6 +126,11 @@ export interface PaperApi {
   /** 整个应用的外观；网页里的 prefers-color-scheme 会跟着变 */
   appearance(): Promise<Appearance>
   setAppearance(value: Appearance): Promise<void>
+  /** 界面语言偏好与当前解析出的实际语言 */
+  language(): Promise<LanguagePref>
+  locale(): Promise<Locale>
+  setLanguage(value: LanguagePref): Promise<void>
+  onLanguage(cb: (state: { pref: LanguagePref; locale: Locale }) => void): () => void
   /** 版本号和资料文件夹位置 */
   info(): Promise<{ version: string; dataDir: string }>
   showData(): Promise<void>

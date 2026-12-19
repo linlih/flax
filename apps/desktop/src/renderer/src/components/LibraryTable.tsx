@@ -6,11 +6,12 @@ import type { NoteSummary } from '../../../shared/api'
 import { onIndexed } from '../lib/textIndexer'
 import { Icon, Spinner } from './Icon'
 import { PAPER_DRAG_TYPE } from './Sidebar'
-import { addedLabel, authorLine, MATCH_HINT, showMatchHint, STATUS_LABEL } from '../lib/format'
+import { addedLabel, authorLine, matchHints, showMatchHint, statusLabels } from '../lib/format'
+import { useL, useLocale } from '../lib/i18n'
 import { isNew, isStale, progress, sortReading, STATUS_ICON, STATUSES } from '../lib/status'
 import { api } from '../lib/library'
 import { filterPapers } from '../lib/filterPapers'
-import { FILES_APP, isWeb, mod, TRASH } from '../lib/platform'
+import { filesAppName, isWeb, mod, trashName } from '../lib/platform'
 
 interface Props {
   label: string
@@ -58,16 +59,17 @@ function Marked({ text, q }: { text: string; q: string }) {
 
 /** 一处命中：左边是在哪（第几页、哪条批注），右边一行摘录 */
 function HitLine({ hit, onOpen }: { hit: TextHit; onOpen: () => void }) {
+  const L = useL()
   return (
     <button
       type="button"
       className="hit"
-      title={hit.kind === 'anno' ? `跳到第 ${hit.page} 页的这条批注` : `打开第 ${hit.page} 页并查找`}
+      title={hit.kind === 'anno' ? L(`跳到第 ${hit.page} 页的这条批注`, `Jump to annotation on page ${hit.page}`) : L(`打开第 ${hit.page} 页并查找`, `Open page ${hit.page} and find`)}
       onClick={(e) => { e.stopPropagation(); onOpen() }}
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <span className="hit-where num">
-        {hit.kind === 'anno' ? <><i className={`hit-sw sw-${hit.color}`} aria-hidden="true" />批注</> : `第 ${hit.page} 页`}
+        {hit.kind === 'anno' ? <><i className={`hit-sw sw-${hit.color}`} aria-hidden="true" />{L('批注', 'Note')}</> : L(`第 ${hit.page} 页`, `p.${hit.page}`)}
       </span>
       <span className="hit-text">{hit.before}<mark className="q">{hit.match}</mark>{hit.after}</span>
     </button>
@@ -92,6 +94,12 @@ const STYLES: [CiteStyle, string][] = [['apa', 'APA'], ['gbt7714', 'GB/T 7714'],
 const DOUBLE_CLICK_MS = 250
 
 export function LibraryTable({ label, papers, tags, importing, downloading, selected: sel, onSelect: setSel, onRead, onRemove, onStatus, reading = false, statusFilter = false, onToast, folders, focusFilter = 0, onOpenHit, notes, onOpenNote }: Props) {
+  const L = useL()
+  const { locale } = useLocale()
+  const statusLabel = statusLabels(locale)
+  const hints = matchHints(locale)
+  const trash = trashName(locale)
+  const filesApp = filesAppName(locale)
   const [q, setQ] = useState('')
   // 全文搜索：筛选框里的字也到正文、批注、笔记里找。停一下再搜；后台读完新的 PDF 再搜一次
   const query = normalizeQuery(q)
@@ -133,11 +141,11 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
 
   const copyCite = (p: Paper, style: CiteStyle, name: string) => {
     setMenu(null)
-    navigator.clipboard.writeText(formatCitation(p, style)).then(() => onToast(`已复制 ${name} 引用`), () => onToast('没能复制，请再试一次'))
+    navigator.clipboard.writeText(formatCitation(p, style)).then(() => onToast(L(`已复制 ${name} 引用`, `Copied ${name} citation`)), () => onToast(L('没能复制，请再试一次', 'Failed to copy; please try again')))
   }
   const exportOne = (p: Paper, format: 'bibtex' | 'ris') => {
     setMenu(null)
-    void api.library.exportCitations([p.id], format).then((ok) => ok && onToast('已导出'))
+    void api.library.exportCitations([p.id], format).then((ok) => ok && onToast(L('已导出', 'Exported')))
   }
   const [tag, setTag] = useState('')
 
@@ -179,7 +187,7 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
     const r = [...byMeta, ...byText].filter((p) => !status || p.readingStatus === status)
     if (reading) return sortReading(r)
     const dir = sort.desc ? -1 : 1
-    const text = (a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' })
+    const text = (a: string, b: string) => a.localeCompare(b, locale === 'zh' ? 'zh-Hans-CN' : 'en', { numeric: true, sensitivity: 'base' })
     return [...r].sort((a, b) => {
       if (sort.key === 'title') return dir * text(a.title, b.title)
       // 没有来源的不管正序倒序都排在后面
@@ -219,11 +227,11 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
         n++
       }
     }
-    onToast(n ? `${done} ${n} 篇` : '这几篇已经是这样了')
+    onToast(n ? L(`${done} ${n} 篇`, `${done} (${n})`) : L('这几篇已经是这样了', 'No changes needed for selected papers'))
   }
   const bulkRemove = () => {
     for (const p of pickedRows) void api.library.remove(p.id)
-    onToast(`已把 ${pickedRows.length} 篇移到${TRASH}，可以在侧栏的${TRASH}里放回`)
+    onToast(L(`已把 ${pickedRows.length} 篇移到${trash}，可以在侧栏的${trash}里放回`, `Moved ${pickedRows.length} papers to ${trash}. You can restore them from the sidebar.`))
     clearPicked()
   }
   const [bulkTag, setBulkTag] = useState('')
@@ -326,68 +334,68 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
     <section className="tray" aria-labelledby="h-list" onKeyDown={onKey}>
       <div className="tray-h tray-h-row">
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <h2 id="h-list" className={label ? 'lbl' : 'sr'} style={{ margin: 0 }}>{label || '论文'}</h2>
+          <h2 id="h-list" className={label ? 'lbl' : 'sr'} style={{ margin: 0 }}>{label || L('论文', 'Papers')}</h2>
           <span className="big num">
-            {rows.length === papers.length ? `${papers.length} 篇` : `${rows.length} / ${papers.length} 篇`}
+            {rows.length === papers.length ? L(`${papers.length} 篇`, `${papers.length} ${papers.length === 1 ? 'paper' : 'papers'}`) : L(`${rows.length} / ${papers.length} 篇`, `${rows.length} / ${papers.length}`)}
             {live && (() => {
               const n = rows.reduce((sum, p) => sum + (hitsOf.get(p.id)?.total ?? 0), 0)
-              const parts = [n ? `正文和批注里 ${n} 处` : '', live.pending ? `还有 ${live.pending} 篇在读取文字` : '']
-              return parts.some(Boolean) ? <small className="hits-sum">{parts.filter(Boolean).join('，')}</small> : null
+              const parts = [n ? L(`正文和批注里 ${n} 处`, `${n} ${n === 1 ? 'match' : 'matches'} in text & annotations`) : '', live.pending ? L(`还有 ${live.pending} 篇在读取文字`, `${live.pending} still indexing`) : '']
+              return parts.some(Boolean) ? <small className="hits-sum">{parts.filter(Boolean).join(L('，', ', '))}</small> : null
             })()}
           </span>
         </div>
         {statusFilter && (
           <label className="select">
-            <span className="sr">按阅读状态筛选</span>
+            <span className="sr">{L('按阅读状态筛选', 'Filter by status')}</span>
             <select value={status} onChange={(e) => setStatus(e.target.value as ReadingStatus | '')}>
-              <option value="">全部状态</option>
-              {STATUSES.map((st) => <option key={st} value={st}>{STATUS_LABEL[st]}</option>)}
+              <option value="">{L('全部状态', 'All Statuses')}</option>
+              {STATUSES.map((st) => <option key={st} value={st}>{statusLabel[st]}</option>)}
             </select>
             <Icon name="down" size={14} />
           </label>
         )}
         {tags.length > 0 && (
           <label className="select">
-            <span className="sr">按标签筛选</span>
+            <span className="sr">{L('按标签筛选', 'Filter by tag')}</span>
             <select value={tag} onChange={(e) => setTag(e.target.value)}>
-              <option value="">全部标签</option>
-              {tags.map((t) => <option key={t.tag} value={t.tag}>{t.tag}（{t.count}）</option>)}
+              <option value="">{L('全部标签', 'All Tags')}</option>
+              {tags.map((t) => <option key={t.tag} value={t.tag}>{L(`${t.tag}（${t.count}）`, `${t.tag} (${t.count})`)}</option>)}
             </select>
             <Icon name="down" size={14} />
           </label>
         )}
         <label className="filter">
           <Icon name="search" size={16} />
-          <span className="sr">筛选论文</span>
-          <input ref={filterInput} type="text" placeholder="筛选标题、作者、标签" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} />
+          <span className="sr">{L('筛选论文', 'Filter papers')}</span>
+          <input ref={filterInput} type="text" placeholder={L('筛选标题、作者、标签', 'Filter title, author, tags')} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Escape' && setQ('')} />
         </label>
       </div>
       {pickedRows.length > 0 && (
-        <div className="bulk" role="toolbar" aria-label="对选中的论文">
-          <b className="num">已选 {pickedRows.length} 篇</b>
+        <div className="bulk" role="toolbar" aria-label={L('对选中的论文', 'Selected papers')}>
+          <b className="num">{L(`已选 ${pickedRows.length} 篇`, `${pickedRows.length} selected`)}</b>
           <label className="select">
-            <span className="sr">把选中的标为</span>
-            <select value="" onChange={(e) => { const st = e.target.value as ReadingStatus; if (st) bulk((p) => (p.readingStatus === st ? null : { readingStatus: st }), `已标为${STATUS_LABEL[st]}`) }}>
-              <option value="">标为…</option>
-              {STATUSES.map((st) => <option key={st} value={st}>{STATUS_LABEL[st]}</option>)}
+            <span className="sr">{L('把选中的标为', 'Set status')}</span>
+            <select value="" onChange={(e) => { const st = e.target.value as ReadingStatus; if (st) bulk((p) => (p.readingStatus === st ? null : { readingStatus: st }), L(`已标为${statusLabel[st]}`, `Marked as ${statusLabel[st]}`)) }}>
+              <option value="">{L('标为…', 'Mark as…')}</option>
+              {STATUSES.map((st) => <option key={st} value={st}>{statusLabel[st]}</option>)}
             </select>
             <Icon name="down" size={14} />
           </label>
           {folders.length > 0 && (
             <label className="select">
-              <span className="sr">把选中的加到文件夹</span>
-              <select value="" onChange={(e) => { const f = folders.find((x) => x.id === e.target.value); if (f) bulk((p) => (p.folderIds.includes(f.id) ? null : { folderIds: [...p.folderIds, f.id] }), `已加到"${f.name}"`) }}>
-                <option value="">加到文件夹…</option>
+              <span className="sr">{L('把选中的加到文件夹', 'Add to folder')}</span>
+              <select value="" onChange={(e) => { const f = folders.find((x) => x.id === e.target.value); if (f) bulk((p) => (p.folderIds.includes(f.id) ? null : { folderIds: [...p.folderIds, f.id] }), L(`已加到"${f.name}"`, `Added to "${f.name}"`)) }}>
+                <option value="">{L('加到文件夹…', 'Add to folder…')}</option>
                 {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
               </select>
               <Icon name="down" size={14} />
             </label>
           )}
           <label className="filter bulk-tag">
-            <span className="sr">给选中的加标签</span>
+            <span className="sr">{L('给选中的加标签', 'Add tag')}</span>
             <input
               type="text"
-              placeholder="加标签，回车"
+              placeholder={L('加标签，回车', 'Add tag, Enter')}
               value={bulkTag}
               list="bulk-tags"
               onChange={(e) => setBulkTag(e.target.value)}
@@ -395,30 +403,30 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
                 if (e.nativeEvent.isComposing || e.key !== 'Enter') return
                 const t = bulkTag.trim()
                 if (!t) return
-                bulk((p) => (p.tags.includes(t) ? null : { tags: [...p.tags, t] }), `已加上标签"${t}"`)
+                bulk((p) => (p.tags.includes(t) ? null : { tags: [...p.tags, t] }), L(`已加上标签"${t}"`, `Tagged "${t}"`))
                 setBulkTag('')
               }}
             />
             <datalist id="bulk-tags">{tags.map((t) => <option key={t.tag} value={t.tag} />)}</datalist>
           </label>
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-s danger-text" onClick={bulkRemove}><Icon name="trash" size={14} />移到{TRASH}</button>
-          <button type="button" className="btn btn-s" onClick={clearPicked}>取消选择</button>
+          <button type="button" className="btn btn-s danger-text" onClick={bulkRemove}><Icon name="trash" size={14} />{L(`移到${trash}`, `Move to ${trash}`)}</button>
+          <button type="button" className="btn btn-s" onClick={clearPicked}>{L('取消选择', 'Clear Selection')}</button>
         </div>
       )}
       <div className="card" style={{ overflow: 'hidden' }}>
-        <div role="table" ref={table} aria-label="论文列表" aria-rowcount={rows.length} aria-multiselectable="true">
+        <div role="table" ref={table} aria-label={L('论文列表', 'Papers')} aria-rowcount={rows.length} aria-multiselectable="true">
           <div role="row" className="tr th">
             {reading ? (
               <>
-                <span role="columnheader">论文</span>
-                <span role="columnheader">来源</span>
-                <span role="columnheader" className="r">上次打开</span>
+                <span role="columnheader">{L('论文', 'Paper')}</span>
+                <span role="columnheader">{L('来源', 'Venue')}</span>
+                <span role="columnheader" className="r">{L('上次打开', 'Opened')}</span>
               </>
             ) : (
-              ([['title', '论文', ''], ['venue', '来源', ''], ['added', '加入时间', 'r']] as [SortKey, string, string][]).map(([key, name, cls]) => (
+              ([['title', L('论文', 'Paper'), ''], ['venue', L('来源', 'Venue'), ''], ['added', L('加入时间', 'Added'), 'r']] as [SortKey, string, string][]).map(([key, name, cls]) => (
                 <span key={key} role="columnheader" className={cls || undefined} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
-                  <button type="button" className="th-sort" title={`按${name}排序`} onClick={() => sortBy(key)}>
+                  <button type="button" className="th-sort" title={L(`按${name}排序`, `Sort by ${name}`)} onClick={() => sortBy(key)}>
                     {name}
                     {sort.key === key && <span className={'th-arrow' + (sort.desc ? '' : ' up')} aria-hidden="true"><Icon name="down" size={12} /></span>}
                   </button>
@@ -431,10 +439,18 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
             {shown.map((p, k) => {
               const busy = importing.has(p.id)
               const pr = reading ? progress(p) : null
-              const sub = pr ? `读到第 ${pr.page} / ${pr.total} 页` : busy ? '正在识别标题和作者…' : downloading.has(p.id) ? [authorLine(p), p.year, '正在下载 PDF…'].filter(Boolean).join(' · ') : showMatchHint(p) && p.matchIssue ? MATCH_HINT[p.matchIssue] : [authorLine(p), p.year].filter(Boolean).join(' · ')
+              const sub = pr
+                ? L(`读到第 ${pr.page} / ${pr.total} 页`, `Page ${pr.page} of ${pr.total}`)
+                : busy
+                  ? L('正在识别标题和作者…', 'Identifying title and authors…')
+                  : downloading.has(p.id)
+                    ? [authorLine(p, 3, locale), p.year, L('正在下载 PDF…', 'Downloading PDF…')].filter(Boolean).join(' · ')
+                    : showMatchHint(p) && p.matchIssue
+                      ? hints[p.matchIssue]
+                      : [authorLine(p, 3, locale), p.year].filter(Boolean).join(' · ')
               return (
                 <Fragment key={p.id}>
-                {p.id === firstStale && <div className="tr-sep" role="presentation">最近没碰 · 超过 30 天没打开</div>}
+                {p.id === firstStale && <div className="tr-sep" role="presentation">{L('最近没碰 · 超过 30 天没打开', 'Inactive · Not opened in over 30 days')}</div>}
                 <div
                   id={`row-${p.id}`}
                   role="row"
@@ -468,10 +484,10 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
                   }}
                 >
                   <div role="cell" className="cell-paper">
-                    <span className={`thumb st-${p.readingStatus}` + (p.files.length ? '' : ' nofile')} title={STATUS_LABEL[p.readingStatus]}>
+                    <span className={`thumb st-${p.readingStatus}` + (p.files.length ? '' : ' nofile')} title={statusLabel[p.readingStatus]}>
                       {busy || downloading.has(p.id) ? <Spinner /> : <Icon name={p.readingStatus === 'inbox' ? 'file' : STATUS_ICON[p.readingStatus]} size={14} />}
                       {isNew(p) && !busy && <span className="new-dot" />}
-                      <span className="sr">{STATUS_LABEL[p.readingStatus]}</span>
+                      <span className="sr">{statusLabel[p.readingStatus]}</span>
                     </span>
                     <span className="rt">
                       <b className={'row-title' + (p.readingStatus === 'done' ? ' read' : '')} title={p.title}>{live ? <Marked text={p.title} q={query} /> : p.title}</b>
@@ -485,21 +501,21 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
                         return (
                           <span className="hits">
                             {shown.map((hit, i) => <HitLine key={i} hit={hit} onOpen={() => onOpenHit(p.id, hit, query)} />)}
-                            {more > 0 && <button type="button" className="hits-more" onClick={(e) => { e.stopPropagation(); onOpenHit(p.id, first, query) }} onDoubleClick={(e) => e.stopPropagation()}>还有 {more} 处</button>}
+                            {more > 0 && <button type="button" className="hits-more" onClick={(e) => { e.stopPropagation(); onOpenHit(p.id, first, query) }} onDoubleClick={(e) => e.stopPropagation()}>{L(`还有 ${more} 处`, `${more} more`)}</button>}
                           </span>
                         )
                       })()}
                       {pr && <span className="row-progress" aria-hidden="true"><i style={{ width: `${Math.round((pr.page / pr.total) * 100)}%` }} /></span>}
                     </span>
                     {p.tags.length > 0 && (
-                      <span className="row-tags" title={p.tags.join('、')}>
+                      <span className="row-tags" title={p.tags.join(', ')}>
                         {p.tags.slice(0, tagSlots).map((t) => <span key={t} className={'row-tag' + (colorOf.has(t) ? ` tc tc-${colorOf.get(t)}` : '')}>{t}</span>)}
                         {p.tags.length > tagSlots && <span className="row-tag more">+{p.tags.length - tagSlots}</span>}
                       </span>
                     )}
                   </div>
                   <div role="cell" className="cell-muted" title={p.venue}>{p.venue ? shortVenue(p.venue) : '—'}</div>
-                  <div role="cell" className="r cell-muted num">{addedLabel(reading ? p.lastOpenedAt ?? p.addedAt : p.addedAt)}</div>
+                  <div role="cell" className="r cell-muted num">{addedLabel(reading ? p.lastOpenedAt ?? p.addedAt : p.addedAt, new Date(), locale)}</div>
                 </div>
                 </Fragment>
               )
@@ -507,7 +523,7 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
             {virtual && win.end < rows.length && <div aria-hidden="true" style={{ height: (rows.length - win.end) * ROW }} />}
             {noteHits.length > 0 && onOpenNote && (
               <>
-                <div className="tr-sep" role="presentation">笔记</div>
+                <div className="tr-sep" role="presentation">{L('笔记', 'Notes')}</div>
                 {noteHits.map((h) => (
                   <div key={h.id} role="row" className="tr td note-hit" tabIndex={0} onClick={() => onOpenNote(h.id)} onKeyDown={(e) => e.key === 'Enter' && onOpenNote(h.id)}>
                     <div role="cell" className="cell-paper">
@@ -517,16 +533,16 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
                         {h.match ? <small>{h.before}<mark className="q">{h.match}</mark>{h.after}</small> : <small>{h.note.excerpt}</small>}
                       </span>
                     </div>
-                    <div role="cell" className="cell-muted">笔记</div>
-                    <div role="cell" className="r cell-muted num">{addedLabel(h.note.updatedAt)}</div>
+                    <div role="cell" className="cell-muted">{L('笔记', 'Note')}</div>
+                    <div role="cell" className="r cell-muted num">{addedLabel(h.note.updatedAt, new Date(), locale)}</div>
                   </div>
                 ))}
               </>
             )}
             {rows.length === 0 && noteHits.length === 0 && (
               <div className="table-empty">
-                {papers.length === 0 ? '这里还没有论文。' : '没有符合筛选条件的论文。'}
-                {(q || tag) && <button type="button" className="link" onClick={() => { setQ(''); setTag('') }}>清除筛选</button>}
+                {papers.length === 0 ? L('这里还没有论文。', 'No papers here yet.') : L('没有符合筛选条件的论文。', 'No papers match your filters.')}
+                {(q || tag) && <button type="button" className="link" onClick={() => { setQ(''); setTag('') }}>{L('清除筛选', 'Clear filters')}</button>}
               </div>
             )}
           </div>
@@ -534,21 +550,21 @@ export function LibraryTable({ label, papers, tags, importing, downloading, sele
       </div>
       {menu && (
         <div className="menu row-menu" role="menu" aria-label={menu.p.title} style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
-          {menu.p.files.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenu(null); read(menu.p.id) }}>{progress(menu.p) ? '继续读' : '开始读'}</button>}
-          {menu.p.files.length > 0 && !isWeb && <button type="button" role="menuitem" onClick={() => { setMenu(null); void api.library.showInFinder(menu.p.id) }}>在{FILES_APP}中显示 PDF</button>}
+          {menu.p.files.length > 0 && <button type="button" role="menuitem" onClick={() => { setMenu(null); read(menu.p.id) }}>{progress(menu.p) ? L('继续读', 'Continue Reading') : L('开始读', 'Read')}</button>}
+          {menu.p.files.length > 0 && !isWeb && <button type="button" role="menuitem" onClick={() => { setMenu(null); void api.library.showInFinder(menu.p.id) }}>{L(`在${filesApp}中显示 PDF`, `Show PDF in ${filesApp}`)}</button>}
           {menu.p.files.length > 0 && <div className="menu-sep" role="separator" />}
-          <p className="menu-sub-h">阅读状态</p>
+          <p className="menu-sub-h">{L('阅读状态', 'Reading Status')}</p>
           {STATUSES.map((st) => (
-            <button key={st} type="button" role="menuitemradio" aria-checked={menu.p.readingStatus === st} onClick={() => { setMenu(null); onStatus(menu.p.id, st) }}>{STATUS_LABEL[st]}<kbd>{STATUSES.indexOf(st) + 1}</kbd></button>
+            <button key={st} type="button" role="menuitemradio" aria-checked={menu.p.readingStatus === st} onClick={() => { setMenu(null); onStatus(menu.p.id, st) }}>{statusLabel[st]}<kbd>{STATUSES.indexOf(st) + 1}</kbd></button>
           ))}
           <div className="menu-sep" role="separator" />
-          <p className="menu-sub-h">复制引用</p>
+          <p className="menu-sub-h">{L('复制引用', 'Copy Citation')}</p>
           {STYLES.map(([s, name]) => <button key={s} type="button" role="menuitem" onClick={() => copyCite(menu.p, s, name)}>{name}</button>)}
           <div className="menu-sep" role="separator" />
-          <button type="button" role="menuitem" onClick={() => exportOne(menu.p, 'bibtex')}>导出 BibTeX…</button>
-          <button type="button" role="menuitem" onClick={() => exportOne(menu.p, 'ris')}>导出 RIS…</button>
+          <button type="button" role="menuitem" onClick={() => exportOne(menu.p, 'bibtex')}>{L('导出 BibTeX…', 'Export BibTeX…')}</button>
+          <button type="button" role="menuitem" onClick={() => exportOne(menu.p, 'ris')}>{L('导出 RIS…', 'Export RIS…')}</button>
           <div className="menu-sep" role="separator" />
-          <button type="button" role="menuitem" className="danger" onClick={() => { setMenu(null); onRemove(menu.p.id) }}>移到{TRASH}</button>
+          <button type="button" role="menuitem" className="danger" onClick={() => { setMenu(null); onRemove(menu.p.id) }}>{L(`移到${trash}`, `Move to ${trash}`)}</button>
         </div>
       )}
     </section>

@@ -1,6 +1,7 @@
 // 网页版的 window.api：和桌面 preload 暴露的是同一个接口（apps/desktop/src/shared/api.ts），界面代码不用改。
 // 所有数据读写、AI、翻译、同步均通过 @flax/server 的 HTTP RPC（/api/rpc）与 SSE（/api/events）完成，
 // PDF 阅读通过 /files/<哈希> 走 HTTP Range 分片流式加载，不在浏览器本地缓存整套数据库或密钥。
+import { LANGUAGE_PREFS, resolveLocale, type LanguagePref, type Locale } from '@flax/core'
 import type { AiApi, LibraryApi, NotesApi, PaperApi, SearchApi, SyncApi } from '../../desktop/src/shared/api'
 
 export class CallError extends Error {
@@ -253,12 +254,33 @@ const diagnostics: PaperApi['diagnostics'] = {
 }
 
 const off = () => () => {}
+const LANG_KEY = 'flax.language'
+const langListeners = new Set<(state: { pref: LanguagePref; locale: Locale }) => void>()
+const readLangPref = (): LanguagePref => {
+  try {
+    const v = localStorage.getItem(LANG_KEY)
+    return LANGUAGE_PREFS.includes(v as LanguagePref) ? (v as LanguagePref) : 'system'
+  } catch {
+    return 'system'
+  }
+}
 
 export const api: PaperApi = {
   platform: 'web',
   pathForFile,
   appearance: async () => 'system',
   setAppearance: async () => {},
+  language: async () => readLangPref(),
+  locale: async () => resolveLocale(readLangPref()),
+  setLanguage: async (value) => {
+    try { localStorage.setItem(LANG_KEY, value) } catch { /* ignore */ }
+    const next = { pref: value, locale: resolveLocale(value) }
+    for (const cb of langListeners) cb(next)
+  },
+  onLanguage: (cb) => {
+    langListeners.add(cb)
+    return () => void langListeners.delete(cb)
+  },
   info: () => call('app.info'),
   showData: async () => {},
   popupMenu: async () => {},

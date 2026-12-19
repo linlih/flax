@@ -3,19 +3,21 @@
 import { useEffect, useRef, useState } from 'react'
 import type { HighlightColor } from '@flax/core'
 import { Icon } from '../components/Icon'
-import { COLORS } from './colors'
+import { useL, useLocale } from '../lib/i18n'
+import { colorLabel, COLORS } from './colors'
 
 export type Tool = 'select' | 'hand' | 'highlight' | 'underline'
 
-const TOOLS: { id: Tool; label: string; key: string; icon: 'textcursor' | 'hand' | 'highlight' | 'underline' }[] = [
-  { id: 'select', label: '选择文字', key: 'V', icon: 'textcursor' },
-  { id: 'hand', label: '移动页面', key: 'H', icon: 'hand' },
-  { id: 'highlight', label: '高亮', key: 'M', icon: 'highlight' },
-  { id: 'underline', label: '下划线', key: 'U', icon: 'underline' }
-]
-
 /** colorFor：选中了一条批注时，颜色按钮改的是它（比如"这条批注"）；没选中时改的是之后新标注的颜色 */
 export function ReaderToolbar({ tool, color, colorFor, onTool, onColor }: { tool: Tool; color: HighlightColor; colorFor: string | null; onTool: (t: Tool) => void; onColor: (c: HighlightColor) => void }) {
+  const l = useL()
+  const { locale } = useLocale()
+  const tools: { id: Tool; label: string; key: string; icon: 'textcursor' | 'hand' | 'highlight' | 'underline' }[] = [
+    { id: 'select', label: l('选择文字', 'Select text'), key: 'V', icon: 'textcursor' },
+    { id: 'hand', label: l('移动页面', 'Pan page'), key: 'H', icon: 'hand' },
+    { id: 'highlight', label: l('高亮', 'Highlight'), key: 'M', icon: 'highlight' },
+    { id: 'underline', label: l('下划线', 'Underline'), key: 'U', icon: 'underline' }
+  ]
   const [colors, setColors] = useState(false)
   const root = useRef<HTMLDivElement>(null)
 
@@ -31,12 +33,13 @@ export function ReaderToolbar({ tool, color, colorFor, onTool, onColor }: { tool
     }
   }, [colors])
 
-  const name = COLORS.find((c) => c.id === color)?.label ?? ''
-  const label = colorFor ? `${colorFor}的颜色：${name}` : `标注颜色：${name}`
+  const foundColor = COLORS.find((c) => c.id === color)
+  const name = foundColor ? colorLabel(foundColor, locale) : ''
+  const label = colorFor ? l(`${colorFor}的颜色：${name}`, `Color for ${colorFor}: ${name}`) : l(`标注颜色：${name}`, `Annotation color: ${name}`)
 
   return (
-    <div className="reader-toolbar" ref={root} role="toolbar" aria-label="工具">
-      {TOOLS.map((t, i) => (
+    <div className="reader-toolbar" ref={root} role="toolbar" aria-label={l('工具', 'Tools')}>
+      {tools.map((t, i) => (
         <span key={t.id} className="tb-slot">
           {i === 2 && <span className="tb-sep" />}
           <button type="button" className="tb-btn" aria-pressed={tool === t.id} aria-label={t.label} title={`${t.label}  ${t.key}`} onClick={() => onTool(t.id)}>
@@ -48,10 +51,11 @@ export function ReaderToolbar({ tool, color, colorFor, onTool, onColor }: { tool
         <span className={`tb-dot sw-${color}`} />
       </button>
       {colors && (
-        <div className="tb-colors" role="group" aria-label="标注颜色">
-          {COLORS.map((c) => (
-            <button key={c.id} type="button" className={`swatch sw-${c.id}`} aria-label={c.label} title={c.label} aria-pressed={color === c.id} onClick={() => { onColor(c.id); setColors(false) }} />
-          ))}
+        <div className="tb-colors" role="group" aria-label={l('标注颜色', 'Annotation colors')}>
+          {COLORS.map((c) => {
+            const cl = colorLabel(c, locale)
+            return <button key={c.id} type="button" className={`swatch sw-${c.id}`} aria-label={cl} title={cl} aria-pressed={color === c.id} onClick={() => { onColor(c.id); setColors(false) }} />
+          })}
         </div>
       )}
     </div>

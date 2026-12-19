@@ -1,5 +1,6 @@
 // PDF 自带的目录（书签）：摊平成一个列表，每条带层级和页码，方便显示、折叠和标出"现在读到哪一节"。
 // 只依赖 pdf.js 文档对象的形状，不 import pdf.js，方便测试。
+import { L } from '../lib/i18n'
 
 export interface OutlineItem {
   id: number
@@ -38,7 +39,7 @@ export async function loadOutline(doc: OutlineDoc): Promise<OutlineItem[]> {
       // 没有标题也没有下一层的条目是坏的，跳过
       if (!title && !kids.length) continue
       const id = out.length
-      out.push({ id, title: title || '（无标题）', level, parent, hasKids: kids.length > 0, dest: it.dest })
+      out.push({ id, title: title || L('（无标题）', '(Untitled)'), level, parent, hasKids: kids.length > 0, dest: it.dest })
       walk(kids, level + 1, id)
     }
   }

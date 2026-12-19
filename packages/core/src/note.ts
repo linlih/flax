@@ -1,5 +1,6 @@
 // 笔记就是磁盘上的 .md 文件：文件名就是标题（和 Obsidian 一样，[[标题]] 按文件名找），
 // 开头一段 YAML 头信息记 id、关联的论文和创建时间。这里只放纯函数，读写文件在桌面端。
+import type { Locale } from './i18n'
 
 export interface NoteHead {
   id: string
@@ -99,9 +100,10 @@ export function noteExcerpt(body: string, max = 80): string {
 }
 
 /** 批注变成笔记里的引用块，末尾带一个能跳回原文的链接 */
-export function quoteBlock(quote: string, page: number, annotationId: string, comment?: string): string {
+export function quoteBlock(quote: string, page: number, annotationId: string, comment?: string, locale: Locale = 'zh'): string {
   const lines = quote.replace(/\s+/g, ' ').trim()
-  const parts = [`> ${lines}`, `> [第 ${page} 页](flax://annotation/${annotationId})`]
+  const pageLabel = locale === 'en' ? `p. ${page}` : `第 ${page} 页`
+  const parts = [`> ${lines}`, `> [${pageLabel}](flax://annotation/${annotationId})`]
   if (comment?.trim()) parts.push('', comment.trim())
   return parts.join('\n')
 }

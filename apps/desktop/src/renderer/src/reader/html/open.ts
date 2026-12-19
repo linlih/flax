@@ -1,6 +1,6 @@
 // 打开网页版：读 PDF 的文字（换算批注要用）→ 从 arXiv 的戳上认出 PDF 是第几版 → 让宿主拿到同一版的网页 → 显示。
 // 网页和 PDF 对不上（多半不是同一版）就不用网页版，回到 PDF。
-import { arxivVersionIn, pdfTextFromDoc, type PdfText, type PdfTextDocLike } from '@flax/core'
+import { arxivVersionIn, pdfTextFromDoc, type Locale, type PdfText, type PdfTextDocLike } from '@flax/core'
 import { HtmlView, type HtmlViewOptions } from './htmlView'
 
 export type HtmlFail = 'none' | 'offline' | 'mismatch' | 'error'
@@ -47,4 +47,15 @@ export const FAIL_TEXT: Record<HtmlFail, string> = {
   offline: '网页版下载不了（没联网？），先显示 PDF。',
   mismatch: '网页版和这份 PDF 对不上（可能不是同一版），显示 PDF。',
   error: '网页版打不开，显示 PDF。'
+}
+
+const FAIL_TEXT_EN: Record<HtmlFail, string> = {
+  none: 'No HTML version available on arXiv; showing PDF.',
+  offline: 'Could not download HTML version (offline?); showing PDF.',
+  mismatch: 'HTML version does not match this PDF edition; showing PDF.',
+  error: 'Could not open HTML version; showing PDF.'
+}
+
+export function failText(fail: HtmlFail, locale: Locale): string {
+  return locale === 'en' ? FAIL_TEXT_EN[fail] : FAIL_TEXT[fail]
 }

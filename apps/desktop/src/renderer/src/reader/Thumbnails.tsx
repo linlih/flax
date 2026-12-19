@@ -1,10 +1,12 @@
 // 左边栏里的缩略图：滚到才画，当前页描边，有批注的页带一个小点。
 import { useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import { useL } from '../lib/i18n'
 
 const WIDTH = 104
 
 export function Thumbnails({ doc, current, marked, onGo }: { doc: PDFDocumentProxy; current: number; marked: Set<number>; onGo: (n: number) => void }) {
+  const l = useL()
   const listRef = useRef<HTMLDivElement>(null)
 
   // 还没画出来的页先按第一页的比例占位：不然每画一页下面的都往下挪，打开时滚到的"当前页"就不在原地了
@@ -29,9 +31,9 @@ export function Thumbnails({ doc, current, marked, onGo }: { doc: PDFDocumentPro
   return (
       <div ref={listRef} className="thumbs-list">
         {pages.map((n) => (
-          <button key={n} type="button" data-page={n} className="thumb-item" aria-current={n === current ? 'page' : undefined} aria-label={`第 ${n} 页`} onClick={() => onGo(n)}>
+          <button key={n} type="button" data-page={n} className="thumb-item" aria-current={n === current ? 'page' : undefined} aria-label={l(`第 ${n} 页`, `Page ${n}`)} onClick={() => onGo(n)}>
             <Thumb doc={doc} n={n} root={listRef} ratio={ratio} />
-            <span className="thumb-n num">{n}{marked.has(n) && <span className="thumb-dot" aria-label="有批注" />}</span>
+            <span className="thumb-n num">{n}{marked.has(n) && <span className="thumb-dot" aria-label={l('有批注', 'Has annotations')} />}</span>
           </button>
         ))}
       </div>

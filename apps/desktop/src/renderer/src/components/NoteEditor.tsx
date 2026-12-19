@@ -14,6 +14,7 @@ import { tags as t } from '@lezer/highlight'
 import { headingTitle, isUntitledNote, safeNoteTitle } from '@flax/core'
 import type { NoteSummary } from '../../../shared/api'
 import { api } from '../lib/library'
+import { getLocale, L, useL, useLocale } from '../lib/i18n'
 import { linkAt } from '../lib/noteLinks'
 import { Icon } from './Icon'
 import { slashCommands } from './slashMenu'
@@ -22,7 +23,7 @@ import { closeCodeFence, cursorDownSkippingGaps, cursorUpSkippingGaps, joinParag
 import { nextCell, prevCell, tableEnter } from './noteTable'
 import { noteBlocks } from './noteBlocks'
 import { smartPaste } from './notePaste'
-import { composing, FILES_APP, isWeb, TRASH } from '../lib/platform'
+import { composing, filesAppName, isWeb, trashName } from '../lib/platform'
 
 /** 外面可以往正在编辑的笔记里插内容（摘到笔记用） */
 export interface EditorHandle {
@@ -54,6 +55,8 @@ interface Props {
 const SAVE_DELAY = 500
 
 export function NoteEditor({ noteId: initialId, draft, onCreated, notes, compact, tools, onOpenNote, onOpenAnnotation, onDeleted, handle, autoFocus, onNew }: Props) {
+  const l = useL()
+  const { locale } = useLocale()
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const [title, setTitle] = useState('')
@@ -165,8 +168,8 @@ export function NoteEditor({ noteId: initialId, draft, onCreated, notes, compact
           smartPaste,
           highlightSelectionMatches(),
           EditorView.lineWrapping,
-          placeholder('直接写。输入 / 插入标题、列表、待办、代码块…，输入 [[ 链接到别的笔记'),
-          autocompletion({ override: [(ctx) => completeLinks(ctx, latest.current.notes, idRef.current), slashCommands], icons: false }),
+          placeholder(L('直接写。输入 / 插入标题、列表、待办、代码块…，输入 [[ 链接到别的笔记', 'Start writing. Type / for headings, lists, tasks, code… or [[ to link notes')),
+          autocompletion({ override: [(ctx) => completeLinks(ctx, latest.current.notes, idRef.current), (ctx) => slashCommands(ctx)], icons: false }),
           // 放在补全后面：补全菜单开着时回车是选中那一项
           Prec.highest(
             keymap.of([
@@ -298,16 +301,16 @@ export function NoteEditor({ noteId: initialId, draft, onCreated, notes, compact
 
   const backlinks = useMemo(() => (me && !compact ? notes.filter((n) => n.id !== me.id && n.links.some((l) => l.toLowerCase() === me.title.toLowerCase())) : []), [notes, me, compact])
 
-  if (missing) return <div className="note-missing hint">这篇笔记已经不在了（可能被移到了{TRASH}）。</div>
+  if (missing) return <div className="note-missing hint">{l(`这篇笔记已经不在了（可能被移到了${trashName(locale)}）。`, `This note is missing (it may have been moved to ${trashName(locale)}).`)}</div>
 
   return (
     <div className={'note-ed' + (compact ? ' compact' : '')}>
       <div className="note-ed-head">
         <input
           className="note-title"
-          aria-label="笔记标题"
+          aria-label={l('笔记标题', 'Note title')}
           value={title}
-          placeholder={draft?.title || '标题'}
+          placeholder={draft?.title || l('标题', 'Untitled')}
           onChange={(e) => setTitle(e.target.value)}
           onBlur={() => void rename()}
           onKeyDown={(e) => {
@@ -318,9 +321,9 @@ export function NoteEditor({ noteId: initialId, draft, onCreated, notes, compact
         />
         <div className="note-tools">
           {tools ?? (noteId && <>
-          {onNew && <button type="button" className="icon-btn" aria-label="新笔记" title="新笔记" onClick={onNew}><Icon name="plus" size={16} /></button>}
-          {!isWeb && <button type="button" className="icon-btn" aria-label={`在${FILES_APP}中显示文件`} title={`在${FILES_APP}中显示（笔记就是普通的 .md 文件）`} onClick={() => void api.notes.showInFinder(noteId)}><Icon name="open" size={16} /></button>}
-          <button type="button" className="icon-btn" aria-label="删除笔记" title={`移到${TRASH}`} onClick={() => { void api.notes.remove(noteId).then(() => onDeleted?.()) }}><Icon name="trash" size={16} /></button>
+          {onNew && <button type="button" className="icon-btn" aria-label={l('新笔记', 'New note')} title={l('新笔记', 'New note')} onClick={onNew}><Icon name="plus" size={16} /></button>}
+          {!isWeb && <button type="button" className="icon-btn" aria-label={l(`在${filesAppName(locale)}中显示文件`, `Show file in ${filesAppName(locale)}`)} title={l(`在${filesAppName(locale)}中显示（笔记就是普通的 .md 文件）`, `Show in ${filesAppName(locale)} (notes are plain .md files)`)} onClick={() => void api.notes.showInFinder(noteId)}><Icon name="open" size={16} /></button>}
+          <button type="button" className="icon-btn" aria-label={l('删除笔记', 'Delete note')} title={l(`移到${trashName(locale)}`, `Move to ${trashName(locale)}`)} onClick={() => { void api.notes.remove(noteId).then(() => onDeleted?.()) }}><Icon name="trash" size={16} /></button>
           </>)}
         </div>
       </div>
@@ -328,12 +331,12 @@ export function NoteEditor({ noteId: initialId, draft, onCreated, notes, compact
       {/* 自动保存不用说；只有没存上时才出来 */}
       {saveError && (
         <div className="note-foot">
-          <span className="ai-error" role="alert">没能保存：{saveError}<button type="button" className="link" onClick={() => retry.current()}>重试</button></span>
+          <span className="ai-error" role="alert">{l(`没能保存：${saveError}`, `Failed to save: ${saveError}`)}<button type="button" className="link" onClick={() => retry.current()}>{l('重试', 'Retry')}</button></span>
         </div>
       )}
       {backlinks.length > 0 && (
         <section className="note-backlinks" aria-labelledby="h-back">
-          <h3 id="h-back" className="lbl">链接到这里的笔记 · {backlinks.length}</h3>
+          <h3 id="h-back" className="lbl">{l(`链接到这里的笔记 · ${backlinks.length}`, `Linked Mentions · ${backlinks.length}`)}</h3>
           {backlinks.map((n) => (
             <button key={n.id} type="button" className="backlink" onClick={() => onOpenNote(n.title)}>
               <b>{n.title}</b>
@@ -359,7 +362,7 @@ function completeLinks(ctx: CompletionContext, notes: NoteSummary[], selfId: str
     options: notes
       .filter((n) => n.id !== selfId && n.title.toLowerCase().includes(typed))
       .slice(0, 30)
-      .map((n) => ({ label: n.title, detail: n.paperId ? '论文笔记' : undefined, apply: n.title + close }))
+      .map((n) => ({ label: n.title, detail: n.paperId ? L('论文笔记', 'Paper Note') : undefined, apply: n.title + close }))
   }
 }
 
@@ -394,8 +397,8 @@ const mdStyle = HighlightStyle.define([
 /** 系统报错换成人话 */
 function saveErrorText(e: unknown): string {
   const m = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-  if (/EACCES|EPERM|EROFS/.test(m)) return '没有写入笔记文件夹的权限'
-  if (/ENOSPC/.test(m)) return '磁盘空间不够了'
-  if (/ENOENT/.test(m)) return '笔记文件夹不见了'
+  if (/EACCES|EPERM|EROFS/.test(m)) return L('没有写入笔记文件夹的权限', 'No write permission for notes folder')
+  if (/ENOSPC/.test(m)) return L('磁盘空间不够了', 'Disk is full')
+  if (/ENOENT/.test(m)) return L('笔记文件夹不见了', 'Notes folder not found')
   return m
 }

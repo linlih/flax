@@ -1,8 +1,9 @@
 // 渲染进程这边的 AI：连接状态，以及按 requestId 收流式结果。
 // 主进程可能在返回 requestId 之前就发出事件（比如没有 Key 时立刻报错），所以先缓存起来。
 import { useEffect, useState } from 'react'
-import { vendorOf } from '../../../shared/aiVendors'
+import { vendorDisplayName, vendorOf } from '../../../shared/aiVendors'
 import type { AiEvent, AiService, AiStatus } from '../../../shared/api'
+import { getLocale, L } from './i18n'
 import { api } from './library'
 
 type Handler = (e: AiEvent) => void
@@ -67,13 +68,14 @@ export function useAiStatus(): AiStatus | null {
 /** 服务显示的名字：自定义地址用起的名字或地址 */
 export function serviceName(s: AiService): string {
   if (s.vendor === 'custom') return s.name || host(s.baseUrl)
-  return vendorOf(s.vendor)?.name ?? s.vendor
+  const v = vendorOf(s.vendor)
+  return v ? vendorDisplayName(v, getLocale()) : s.vendor
 }
 
 /** 告诉用户论文会发到哪里 */
 export function serviceLabel(s: AiService): string {
   const name = serviceName(s)
-  return s.vendor !== 'custom' && s.baseUrl ? `${name}（经 ${host(s.baseUrl)}）` : name
+  return s.vendor !== 'custom' && s.baseUrl ? L(`${name}（经 ${host(s.baseUrl)}）`, `${name} (via ${host(s.baseUrl)})`) : name
 }
 
 /** 能发请求的服务（有 Key，或不要 Key 的自定义地址） */
