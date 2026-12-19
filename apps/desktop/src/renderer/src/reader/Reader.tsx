@@ -24,6 +24,7 @@ import { colorLabel, COLORS } from './colors'
 import { TranslateCard } from './TranslateCard'
 import { FigureViewer } from './FigureViewer'
 import { ReaderToolbar, type Tool } from './ReaderToolbar'
+import { selectWordAt } from './wordAt'
 import { useAiStatus } from '../lib/ai'
 import { getLocale, L, useL, useLocale } from '../lib/i18n'
 import { composing, FILE_BASE, filesAppName, FOCUS_KEY, isMac, isWeb, kbd, mod, trashName } from '../lib/platform'
@@ -653,6 +654,7 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
    * 抓手工具（或按住空格）下按下去不会选字，但双击不会拖动页面，所以自己选中鼠标下的词再翻
    */
   const onDoubleClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('.reader-float, .hl-mark, .fx-note-mark')) return
     // 网页版里双击一张图：放大看
     const img = e.target instanceof HTMLImageElement && e.target.closest('.flax-html') ? e.target : null
     if (img) {
@@ -664,18 +666,15 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       setFigure({ src: img.currentSrc || img.src, alt: img.alt, caption: cap.replace(/\s+/g, ' ').trim() })
       return
     }
+    if (hand ? dragged.current : tool !== 'select') return
+    if (!selectWordAt(e.clientX, e.clientY, scrollRef.current)) return
     if (!aiStatus?.translate.ready) return
-    if (hand) {
-      if (!dragged.current && selectWordAt(e.clientX, e.clientY, scrollRef.current)) translateSelection()
-      return
-    }
-    if (tool !== 'select') return
-    requestAnimationFrame(translateSelection)
+    translateSelection()
   }
   const translateSelection = () => {
     const sel = window.getSelection()
     if (!sel || sel.isCollapsed || !sel.rangeCount || !scrollRef.current?.contains(sel.anchorNode)) return
-    const word = sel.toString().trim()
+    const word = sel.toString().trim().normalize('NFKC')
     if (!word || word.length > 60 || /\s/.test(word)) return
     const rects = sel.getRangeAt(0).getClientRects()
     const first = rects[0]
@@ -748,7 +747,8 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
    * 拖的过程中一直把起点固定在按下的那个字母前，选区跟着鼠标走，松手时不会再变。
    */
   const pinSelectionStart = (e: React.PointerEvent) => {
-    if (e.button !== 0 || e.shiftKey || hand || !(e.target as HTMLElement).closest('.textLayer')) return
+    // 只修正单击后直接拖拽选字；双击/三击由双击逻辑或浏览器按词处理，不能改写起点
+    if (e.detail > 1 || e.button !== 0 || e.shiftKey || hand || !(e.target as HTMLElement).closest('.textLayer')) return
     const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY)
     const node = pos?.offsetNode
     if (!node || node.nodeType !== Node.TEXT_NODE || pos.offset < 1) return
@@ -771,9 +771,13 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       fix()
       document.removeEventListener('selectionchange', fix)
       window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      window.removeEventListener('blur', up)
     }
     document.addEventListener('selectionchange', fix)
     window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    window.addEventListener('blur', up)
   }
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -1426,31 +1430,6 @@ export function Reader({ paper, backLabel, onBack, onInfo, toast, notes, jump, o
       </div>
     </div>
   )
-}
-
-/** 选中这个位置上的一个词（论文的文字层里）；没有词返回 false */
-function selectWordAt(x: number, y: number, root: HTMLElement | null): boolean {
-  // 抓手下文字层不接收鼠标，找位置时临时打开
-  root?.classList.add('hit-text')
-  const pos = document.caretPositionFromPoint(x, y)
-  root?.classList.remove('hit-text')
-  const node = pos?.offsetNode
-  if (!root || !pos || !node || node.nodeType !== Node.TEXT_NODE || !node.parentElement?.closest('.textLayer, .flax-html') || !root.contains(node)) return false
-  const text = node.textContent ?? ''
-  const seg = new Intl.Segmenter(undefined, { granularity: 'word' })
-  // 落在一个词的后半时 offset 可能正好在词尾，往前看一个字
-  for (const at of [pos.offset, pos.offset - 1]) {
-    const hit = [...seg.segment(text)].find((s) => s.isWordLike && at >= s.index && at < s.index + s.segment.length)
-    if (!hit) continue
-    const range = document.createRange()
-    range.setStart(node, hit.index)
-    range.setEnd(node, hit.index + hit.segment.length)
-    const sel = window.getSelection()
-    sel?.removeAllRanges()
-    sel?.addRange(range)
-    return true
-  }
-  return false
 }
 
 /**
