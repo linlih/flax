@@ -1,41 +1,159 @@
-# Flax
+<p align="center"><img src="brand/png/flax-icon-128.png" width="96" alt="Flax"></p>
+<h1 align="center">Flax</h1>
+<p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
-开源、本地优先的论文阅读工具，给大量读英文论文的中文读者用。有 macOS 版（Apple 芯片和 Intel 都能用）和 Windows 版（64 位）。
+<p align="center"><b>An open-source, local-first paper reader and knowledge tool built for researchers and heavy PDF readers.</b><br>
+Library management, PDF annotation, Markdown notes, translation & AI, and multi-device sync in one calm app.<br>
+Your papers and notes stay on your own device or server. Free and open source.</p>
 
-- **文献库**：拖进 PDF 自动识别标题、作者、年份（能在线查 arXiv / DOI 时会补全）；可以从 Zotero 或 BibTeX 导入；导出 BibTeX / RIS；搜索、分组、标签。
-- **阅读器**：高亮、批注，摘录直接进笔记；深色模式；⌘ + 滚轮缩放。
-- **笔记**：Markdown，存成普通文件，可以用别的编辑器打开。
-- **翻译和问 AI**：选中文字，右键"翻译"或"问 AI"。术语表让同一个词全文译法一致。
-- **数据在自己电脑上**：一个文件夹，随时备份和恢复。
+<p align="center"><a href="#download"><b>Download</b></a> · <a href="#features">Features</a> · <a href="#self-hosting-the-web-server">Web server</a> · <a href="#development">Development</a> · <a href="#license">License</a></p>
 
-## AI 和隐私
+![Reading in Flax: citation hover preview, highlighting, converting underlines to highlights, and margin comments](docs/media/read.gif)
 
-Flax 不会自己读你的论文，也不会把论文发出去。在 macOS 上，翻译默认用系统自带的翻译，在本机完成。只有你选中、并且点了"问 AI"（或者在设置里把翻译换成 AI、某家翻译服务）的那段文字，才会发给你配好的服务（Anthropic、OpenAI 兼容服务、本机的 Ollama，或腾讯、百度、有道、DeepL、微软的翻译 API）。API Key 用系统的密钥存储（macOS 钥匙串、Windows DPAPI）加密存在本机，不进备份。
+## Why Flax
 
-## 安装
+- **Your papers and notes are yours.** Metadata and annotations live in a local SQLite database, notes are plain `.md` files, everything works offline, and the original PDF files are never modified. No account required, no cloud lock-in.
+- **Read, annotate, translate and ask AI in one place.** Drop in a PDF and start reading, translate or query selected text inline, and clip quotes straight into your notes with a link back to the exact page.
+- **Calm first, powerful when needed.** A quiet "tray + white card" interface keeps focus on the paper; arXiv HTML mode, linked notes, a glossary, and citation-backed library RAG stay out of the way until you call them.
+- **Cross-device without lock-in.** Desktop, mobile, browser extension, and self-hosted Web share an open data format with dual-anchored annotations (PDF coordinates + text quote).
 
-到 [Releases](https://github.com/linlih/flax/releases) 下载：macOS 用 `Flax-<版本>-universal.dmg`，Windows 用 `Flax-<版本>-setup.exe`。装好后会自动检查更新。
+## A quick tour
 
-安装包用 Flax 自己的证书签名，没有经过苹果公证：第一次打开时 macOS 会拦一下，到"系统设置 › 隐私与安全性"里点"仍要打开"就行，之后的更新不会再问。Windows 版没有代码签名证书，第一次运行时 SmartScreen 会提示"Windows 已保护你的电脑"，点"更多信息 › 仍要运行"。
+### Drop in and read
 
-Windows 上没有系统翻译，翻译用 AI 或在设置里配一家翻译服务。
+Drag PDFs into your library, paste a URL, or save in one click from the browser extension. Flax extracts titles, authors, and years automatically, and enriches arXiv, DOI, and ISBN metadata online—including `.pdf` preview pages on GitHub, GitLab, Gitee, HuggingFace, and Codeberg. Batch import from Zotero or BibTeX is built in.
 
-## 开发
+### Focus on the paper
 
-需要 Node.js 22 或更高版本。
+Switch between the original PDF and **arXiv HTML mode** while keeping the same annotations. Highlight or underline passages (and switch between them or recolor in place), add comments, and hover over `[23]` or `Figure 2` to preview references inline. Hold `Space` to pan, `⌘` + scroll to zoom, and toggle dark paper mode for night reading.
+
+### Take Markdown notes alongside
+
+Notes are stored as regular `.md` files that open cleanly in Obsidian or any editor. Type `[[` to link another note or paper, `/` for slash commands, or clip/drag annotations into a note with a clickable jump-back link to the source page.
+
+![Clipping quotes into a Markdown note, linking notes, and jumping back to the PDF](docs/media/notes.gif)
+
+### Translate and ask AI
+
+Select text and right-click **Translate** or **Ask AI**, or double-click any word in hand mode to translate it. On macOS, translation uses the built-in system translator offline by default, paired with a glossary so technical terms stay consistent across papers. Ask AI supports both single-paper reading and library-wide RAG with citations, sending only your selected or retrieved passages to your configured provider.
+
+![Inline translation card and citation-backed AI answers](docs/media/ai.gif)
+
+### Find anything
+
+Filter by folders, tags, or reading status; press `⌘K` to search across paper titles, authors, annotations, PDF full text, and Markdown notes with highlighted snippets.
+
+![Filtering folders and searching across PDFs and notes](docs/media/search.gif)
+
+### Light and dark
+
+Automatically follows system appearance, inverting paper contrast cleanly in dark mode for comfortable night reading.
+
+![Reader and notes split view in dark mode](docs/media/reader-dark.png)
+
+![Library in dark mode](docs/media/library-dark.png)
+
+### In your pocket & on the Web
+
+The mobile app (Android / iOS) is designed for one-handed reading and annotation, synced with end-to-end encryption. To open your library from any browser, deploy `@flax/server` on your own server.
+
+## Features
+
+**Library**
+- Automatic metadata extraction on PDF import; online enrichment via arXiv, DOI, and ISBN; Zotero / BibTeX import and BibTeX / RIS export.
+- Folders, colored tags, reading statuses (inbox / to-read / reading / done), and full-text search.
+
+**Reader**
+- Original PDF rendering and arXiv HTML view; thumbnails, outline, and filterable annotation sidebar.
+- Highlights and underlines (switch styles and colors in place), margin comment badges, citation hover previews, and figure viewer.
+- In-paper search (`⌘F`), remembered reading position, light / dark themes, and distraction-free focus mode.
+
+**Notes**
+- Live-preview CodeMirror Markdown editor backed by plain `.md` files.
+- Backlinks (`[[...]]`), slash commands (`/`), tables, code blocks, math, and quote jump-back links.
+
+**Translation & AI**
+- Native offline translation on macOS, or configure Anthropic, OpenAI-compatible APIs, local Ollama, Tencent, Baidu, Youdao, DeepL, or Microsoft Translator.
+- Shared terminology glossary applied across translations.
+- Per-paper chat and citation-backed library RAG.
+
+**Your data & sync**
+- Never mutates original PDFs; annotations store both page coordinates (`rects`) and context quotes (`quote`) keyed by `fileHash`.
+- WebDAV sync (e.g. Nutstore): per-device append-only logs + snapshots, 3-way line merge for Markdown notes, and end-to-end encryption enabled by default.
+- Automatic backups and diagnostics; API keys and secrets are stored exclusively in OS secure storage (macOS Keychain, Windows DPAPI, Expo SecureStore).
+
+**Browser extension**
+- One-click save for Chrome, Edge, and Firefox (downloads PDFs using your active browser session).
+
+## Download
+
+Get the latest release from [Releases](https://github.com/linlih/flax/releases/latest) (desktop and mobile share the same version number):
+
+| Platform | File |
+|---|---|
+| macOS (Apple Silicon & Intel) | `Flax-<version>-universal.dmg` |
+| Windows (64-bit) | `Flax-<version>-setup.exe` |
+| Android | `Flax-<version>-android.apk` |
+| iOS | `Flax-<version>-ios.ipa` (unsigned; install with AltStore / Sideloadly) |
+| Browser extension | `Flax-<version>-chrome-extension.zip` / `firefox-extension.zip` |
+
+Desktop apps check for updates automatically. Releases are self-signed (not Apple-notarized or Microsoft-signed): on macOS, allow the first launch in **System Settings → Privacy & Security → Open Anyway**; on Windows, click **More info → Run anyway** on SmartScreen. Windows has no built-in system translator, so configure an AI or translation provider in Settings.
+
+## Self-hosting the Web server
+
+To host your library on a Linux server (**Node.js >= 22**), with PDFs stored either on the **local filesystem** or **Volcengine TOS (S3-compatible object storage)**, run the included `systemd` setup script:
+
+```bash
+sudo bash apps/server/scripts/install.sh
+```
+
+Supports upgrades (`--upgrade`), Docker Compose, and Caddy / Nginx reverse-proxy templates. See [apps/server/README.md](apps/server/README.md) for details.
+
+## Development
+
+Built with Electron, React, TypeScript (npm workspaces), and Expo (React Native).
+
+### Repository layout
+
+```text
+packages/
+  core/          @flax/core: platform-agnostic domain model, SQLite store, search, sync, AI runtime, arXiv anchor mapping
+  ui/            @flax/ui: shared design tokens (tokens.css, highlights.css, icons.ts)
+apps/
+  desktop/       @flax/desktop: Electron + React desktop app (node:sqlite, macOS native translation, extension bridge)
+  web/           @flax/web: Web frontend reusing desktop UI over HTTP RPC/SSE
+  server/        @flax/server: Node server (node:sqlite + local disk / TOS + passphrase auth)
+  mobile/        @flax/mobile: Expo / React Native app (WebView reader + native modules)
+  extension/     @flax/extension: WXT browser extension (Chrome / Edge / Firefox)
+docs/            Product specs, architecture, and design decisions
+```
+
+Design and architecture docs: [`docs/README.md`](docs/README.md), [`DESIGN.md`](DESIGN.md), and [`PRODUCT.md`](PRODUCT.md).
+
+### Running & testing
+
+Requires **Node.js >= 22**.
 
 ```bash
 npm install
-npm run dev        # 开发模式启动
-npm test           # 单元测试
-npm run typecheck  # 类型检查
-npm run dist       # 打 macOS 安装包，输出在 apps/desktop/dist
-npm run dist:win -w @flax/desktop   # 在 Windows 上打安装包
-npm run release -- 0.1.2 -m "发布说明" --push   # 发布新版本，GitHub Actions 打包上传
+npm run dev                            # Start desktop app in dev mode
+npm test                               # Run unit tests (Vitest)
+npm run typecheck                      # Typecheck all workspaces
+
+npm run build -w @flax/web             # Build Web frontend
+npm run build -w @flax/server          # Build server
+npm run build:reader -w @flax/mobile   # Rebuild mobile reader bundle
+npm run build -w @flax/extension       # Build browser extension
 ```
 
-签名和发布的细节见 [docs/10-桌面MVP实施计划.md](docs/10-桌面MVP实施计划.md) 的 M7 一节。完整设计文档在 [docs/](docs/README.md)。
+### Builds & releases (GitHub Actions)
 
-## 许可
+- **CI**: runs `npm run typecheck` and `npm test` on branch pushes.
+- **Local installers**: `npm run dist` (macOS, output in `apps/desktop/dist`) and `npm run dist:win -w @flax/desktop` (Windows).
+- **Releasing**: `npm run release -- 0.1.39 -m "Release notes" --push` bumps versions across desktop, mobile, extension, and server, commits, tags, and pushes to trigger multi-platform builds and publish to Releases.
 
-[AGPL-3.0](LICENSE)
+## License
+
+Flax is free software licensed under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0). You may use, study, change, and share it; if you distribute a modified version or run it as a service for others, you must make its source available under the same license.
+
+Copyright © 2026 linlih.
