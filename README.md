@@ -15,7 +15,7 @@ Your papers and notes stay on your own device or server. Free and open source.</
 - **Your papers and notes are yours.** Metadata and annotations live in a local SQLite database, notes are plain `.md` files, everything works offline, and the original PDF files are never modified. No account required, no cloud lock-in.
 - **Read, annotate, translate and ask AI in one place.** Drop in a PDF and start reading, translate or query selected text inline, and clip quotes straight into your notes with a link back to the exact page.
 - **Calm first, powerful when needed.** A quiet "tray + white card" interface keeps focus on the paper; arXiv HTML mode, linked notes, a glossary, and citation-backed library RAG stay out of the way until you call them.
-- **Cross-device without lock-in.** Desktop, mobile, browser extension, and self-hosted Web share an open data format with dual-anchored annotations (PDF coordinates + text quote).
+- **Cross-device without lock-in.** Desktop, mobile, browser extension, and self-hosted Web share an open data format with dual-anchored annotations (PDF coordinates + text quote), plus cross-anchored **arXiv HTML** reading that reflows cleanly on phones.
 
 ## A quick tour
 
@@ -23,9 +23,9 @@ Your papers and notes stay on your own device or server. Free and open source.</
 
 Drag PDFs into your library, paste a URL, or save in one click from the browser extension. Flax extracts titles, authors, and years automatically, and enriches arXiv, DOI, and ISBN metadata online—including `.pdf` preview pages on GitHub, GitLab, Gitee, HuggingFace, and Codeberg. Batch import from Zotero or BibTeX is built in.
 
-### Focus on the paper
+### Focus on the paper (PDF & arXiv HTML)
 
-Switch between the original PDF and **arXiv HTML mode** while keeping the same annotations. Highlight or underline passages (and switch between them or recolor in place), add comments, and hover over `[23]` or `Figure 2` to preview references inline. Hold `Space` to pan, `⌘` + scroll to zoom, and toggle dark paper mode for night reading.
+Switch between the original PDF and **arXiv HTML mode** while keeping the exact same annotations. Highlight or underline passages (and switch between them or recolor in place), add comments, and hover over `[23]` or `Figure 2` to preview references inline. Hold `Space` to pan, `⌘` + scroll to zoom, and toggle dark paper mode for night reading.
 
 ### Take Markdown notes alongside
 
@@ -55,7 +55,7 @@ Automatically follows system appearance, inverting paper contrast cleanly in dar
 
 ### In your pocket & on the Web
 
-The mobile app (Android / iOS) is designed for one-handed reading and annotation, synced with end-to-end encryption. To open your library from any browser, deploy `@flax/server` on your own server.
+Fixed-layout PDFs (especially two-column papers) are awkward to read on small phone screens. On Android and iOS, Flax opens arXiv papers in **reflowable arXiv HTML** by default—with adjustable font size (`A−` / `A+`), inline math and figures, offline HTML caching, and one-tap switching back to the original PDF. Every highlight and comment in HTML maps back to PDF coordinates (`crossAnchor`) and syncs via end-to-end encryption, so desktop PDF annotations and mobile HTML annotations stay unified. To open your library from any browser, deploy `@flax/server` on your own server.
 
 ## Features
 
@@ -63,10 +63,10 @@ The mobile app (Android / iOS) is designed for one-handed reading and annotation
 - Automatic metadata extraction on PDF import; online enrichment via arXiv, DOI, and ISBN; Zotero / BibTeX import and BibTeX / RIS export.
 - Folders, colored tags, reading statuses (inbox / to-read / reading / done), and full-text search.
 
-**Reader**
-- Original PDF rendering and arXiv HTML view; thumbnails, outline, and filterable annotation sidebar.
-- Highlights and underlines (switch styles and colors in place), margin comment badges, citation hover previews, and figure viewer.
-- In-paper search (`⌘F`), remembered reading position, light / dark themes, and distraction-free focus mode.
+**Reader & mobile reading**
+- Original PDF rendering and **reflowable arXiv HTML** mode (default for arXiv papers on mobile, with adjustable font size, offline figure caching, and instant PDF/HTML switching).
+- Shared cross-anchored annotations (`PDF <-> arXiv HTML`), highlights and underlines (switch styles and colors in place), margin comment badges, citation hover previews, and figure viewer.
+- Thumbnails, outline, filterable annotation sidebar, in-paper search (`⌘F`), remembered reading position, light / dark themes, and distraction-free focus mode.
 
 **Notes**
 - Live-preview CodeMirror Markdown editor backed by plain `.md` files.
